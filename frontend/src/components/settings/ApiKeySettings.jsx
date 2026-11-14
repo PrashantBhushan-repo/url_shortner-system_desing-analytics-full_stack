@@ -1,267 +1,61 @@
-import { useState, useEffect, useCallback } from "react";
-import { Key, Plus, AlertCircle, CheckCircle2, Loader2, Copy, Check, Eye, EyeOff, Trash2, Bot, Sparkles, ArrowRight } from "lucide-react";
-import API from "../../services/urlApi";
+import { developerDate } from '../../services/developerConfig';
+import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Loader2, Plus, Trash2 } from 'lucide-react';
+import API from '../../services/urlApi';
+import { DeveloperHero, DeveloperNotice, DeveloperEmpty, DeveloperSecret } from './DeveloperSettingsUI';
 
-function ApiKeySettings() {
-  const [keys, setKeys] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [newKeyLabel, setNewKeyLabel] = useState("");
-  const [generating, setGenerating] = useState(false);
-  const [revokingId, setRevokingId] = useState(null);
+const normalizeKey = key => ({ ...key, created_at: key.created_at || key.createdAt, last_used_at: key.last_used_at || key.lastUsedAt });
 
-  const [recentRawKey, setRecentRawKey] = useState("");
-  const [showRawKey, setShowRawKey] = useState(false);
-  const [copiedKey, setCopiedKey] = useState(false);
+export default function ApiKeySettings() {
+  const [keys, setKeys] = useState([]), [loading, setLoading] = useState(true);
+  const [error, setError] = useState(''), [success, setSuccess] = useState('');
+  const [label, setLabel] = useState(''), [generating, setGenerating] = useState(false), [revokingId, setRevokingId] = useState(null);
+  const [recent, setRecent] = useState(null), [copied, setCopied] = useState(false);
 
   const fetchKeys = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const response = await API.get("/api-keys");
-      setKeys(response.data?.data || []);
-    } catch (err) {
-      setError(err.response?.data?.message || "Failed to load API keys. Ensure your plan supports API Access.");
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);setError('');
+    try { const response = await API.get('/api-keys');setKeys((response.data?.data || []).map(normalizeKey)); }
+    catch (err) { setError(err.response?.data?.message || 'Unable to load API keys. Check your connection and API access plan.'); }
+    finally { setLoading(false); }
   }, []);
+  useEffect(() => { const timer = setTimeout(() => { void fetchKeys(); }, 0);return () => clearTimeout(timer); }, [fetchKeys]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => { void fetchKeys(); }, 0);
-    return () => clearTimeout(timer);
-  }, [fetchKeys]);
-
-  const handleGenerateKey = async (e) => {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-    setRecentRawKey("");
-    setGenerating(true);
-
+  const generate = async event => {
+    event.preventDefault();if (generating) return;
+    setGenerating(true);setError('');setSuccess('');setCopied(false);
     try {
-      const response = await API.post("/api-keys", { label: newKeyLabel.trim() || undefined });
-      const rawKey = response.data?.apiKey;
-      const keyData = response.data?.data;
-
-      if (rawKey) {
-        setRecentRawKey(rawKey);
-        setShowRawKey(true);
-      }
-      setSuccess(`API Key "${keyData.label || "Unnamed API Key"}" generated successfully.`);
-      setNewKeyLabel("");
-      setKeys((prev) => [keyData, ...prev]);
-    } catch (err) {
-      setError(err.response?.data?.message || "Failed to generate API key.");
-    } finally {
-      setGenerating(false);
-    }
+      const response = await API.post('/api-keys', { label: label.trim() || undefined });
+      const key = response.data?.data, raw = response.data?.apiKey;
+      if (!key?.id || !raw) throw Error('The key response was incomplete. Refresh the list before trying again.');
+      setRecent({ id: key.id, value: raw });setKeys(current => [normalizeKey(key), ...current]);setLabel('');
+      setSuccess(`“${key.label || 'Unnamed API key'}” is ready to use.`);
+    } catch (err) { setError(err.response?.data?.message || err.message || 'Unable to generate an API key.'); }
+    finally { setGenerating(false); }
   };
-
-  const handleRevokeKey = async (id) => {
-    if (!window.confirm("Are you sure you want to revoke this API key? Applications using it will immediately lose access.")) {
-      return;
-    }
-
-    setError("");
-    setSuccess("");
-    setRevokingId(id);
-
+  const revoke = async key => {
+    if (revokingId || !window.confirm(`Revoke “${key.label || 'Unnamed API key'}”? Applications using it will lose access.`)) return;
+    setRevokingId(key.id);setError('');setSuccess('');
     try {
-      await API.delete(`/api-keys/${id}`);
-      setSuccess("API Key revoked successfully.");
-      setKeys((prev) => prev.filter((k) => k.id !== id));
-      if (recentRawKey && id === recentRawKey.id) {
-        setRecentRawKey("");
-      }
-    } catch (err) {
-      setError(err.response?.data?.message || "Failed to revoke API key.");
-    } finally {
-      setRevokingId(null);
-    }
+      await API.delete(`/api-keys/${key.id}`);setKeys(current => current.filter(item => item.id !== key.id));
+      if (recent?.id === key.id) setRecent(null);
+      setSuccess('API key revoked.');
+    } catch (err) { setError(err.response?.data?.message || 'Unable to revoke this key.'); }
+    finally { setRevokingId(null); }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(recent.value);setCopied(true);setTimeout(() => setCopied(false), 2000); }
+    catch { setError('Copy is unavailable. Select the revealed key and copy it manually.'); }
   };
 
-  const copyToClipboard = async (text) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
-  };
-
-  return (
-    <div className="settings-radius border settings-border settings-surface p-6 shadow-xl">
-      <div className="border-b settings-border pb-5">
-        <h2 className="text-xl font-bold settings-ink flex items-center gap-2">
-          <Key className="w-5 h-5 settings-accent" /> API Developer Keys
-        </h2>
-        <p className="mt-1 text-xs settings-muted">
-          Generate API keys to integrate PBUrls shortening capabilities into your custom software and applications.
-        </p>
-      </div>
-
-      {/* AI & Claude MCP Quick Connect Banner */}
-      <div className="mt-6 rounded-2xl border border-blue-500/20 bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center settings-accent shrink-0">
-            <Bot className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold settings-ink">Looking to connect with Claude or Cursor?</span>
-              <span className="px-2 py-0.5 rounded-full bg-blue-500/20 settings-accent text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
-                <Sparkles className="w-2.5 h-2.5" /> MCP Native
-              </span>
-            </div>
-            <p className="text-[11px] settings-muted mt-0.5">
-              Use our 1-Click MCP Setup to manage links and pull live analytics via AI chat.
-            </p>
-          </div>
-        </div>
-
-        <a
-          href="/settings/integrations"
-          className="px-4 py-2 rounded-xl settings-primary hover:bg-blue-500 settings-ink text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 shadow cursor-pointer"
-        >
-          <span>Open 1-Click Setup</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </a>
-      </div>
-
-      <div className="mt-6 space-y-4">
-        {success && (
-          <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs text-emerald-300 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-            <span>{success}</span>
-          </div>
-        )}
-        {error && (
-          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 text-xs text-rose-300 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-            <span>{error}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Generated key display */}
-      {recentRawKey && (
-        <div className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-wider">
-            <AlertCircle className="w-4 h-4 text-amber-400" />
-            <span>High Security Key Generated - Save It Now!</span>
-          </div>
-          <p className="text-xs settings-muted">
-            For security reasons, this key will only be displayed **once**. Copy and store it safely in your system parameters or password vault.
-          </p>
-          <div className="rounded-xl settings-surface border settings-border p-4 flex items-center justify-between gap-4 font-mono text-sm">
-            <div className="truncate select-all pr-4 settings-ink">
-              {showRawKey ? recentRawKey : "••••••••••••••••••••••••••••••••••••••••••••••••"}
-            </div>
-            <div className="flex gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowRawKey((prev) => !prev)}
-                className="p-2 rounded-lg settings-surface hover:bg-slate-800 border settings-border settings-ink transition duration-150 cursor-pointer"
-                title={showRawKey ? "Hide API Key" : "Show API Key"}
-              >
-                {showRawKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(recentRawKey)}
-                className="p-2 rounded-lg settings-surface hover:bg-slate-800 border settings-border settings-ink transition duration-150 cursor-pointer"
-                title="Copy API Key"
-              >
-                {copiedKey ? (
-                  <Check className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <Copy className="w-4 h-4" />
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Create Key Form */}
-      <form onSubmit={handleGenerateKey} className="mt-6 flex flex-col sm:flex-row gap-3">
-        <div className="flex-1">
-          <input
-            type="text"
-            placeholder="Key description/label (e.g. Production server)"
-            value={newKeyLabel}
-            onChange={(e) => setNewKeyLabel(e.target.value)}
-            className="w-full rounded-2xl border settings-border settings-surface px-4 py-3 text-sm settings-ink outline-none focus:border-blue-500"
-            disabled={generating}
-          />
-        </div>
-        <button
-          type="submit"
-          className="settings-primary  disabled:opacity-50 settings-ink rounded-2xl px-6 py-3 text-xs font-black tracking-widest uppercase transition duration-150 flex items-center justify-center gap-2 cursor-pointer"
-          disabled={generating}
-        >
-          {generating ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Plus className="w-4 h-4" />
-          )}
-          <span>Generate Key</span>
-        </button>
-      </form>
-
-      {/* API Keys List */}
-      <div className="mt-8 space-y-4">
-        <h3 className="text-xs uppercase tracking-wider settings-muted font-bold">Your API Keys</h3>
-
-        {loading ? (
-          <div className="p-8 text-center text-xs settings-muted flex flex-col items-center gap-2 animate-pulse">
-            <Loader2 className="w-6 h-6 animate-spin settings-accent" />
-            <span>Synchronizing key registry...</span>
-          </div>
-        ) : keys.length === 0 ? (
-          <div className="rounded-2xl border settings-border settings-surface p-8 text-center text-xs settings-muted">
-            No active API keys registered.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {keys.map((key) => (
-              <div
-                key={key.id}
-                className="rounded-2xl border settings-border settings-surface p-4 flex items-center justify-between gap-4 hover:border-white/10 transition"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-xl settings-surface border settings-border flex items-center justify-center settings-muted">
-                    <Key className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-sm font-bold settings-ink block truncate">{key.label || "Unnamed API Key"}</span>
-                    <span className="text-[10px] settings-muted font-medium block">
-                      Created: {new Date(key.created_at).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}
-                      {key.last_used_at && ` • Last used: ${new Date(key.last_used_at).toLocaleDateString([], { month: "short", day: "numeric" })}`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleRevokeKey(key.id)}
-                    disabled={revokingId === key.id}
-                    className="p-2 rounded-xl settings-surface hover:bg-rose-950/40 settings-muted hover:text-rose-400 border settings-border hover:border-rose-500/20 transition duration-150 cursor-pointer"
-                    title="Revoke Key"
-                  >
-                    {revokingId === key.id ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  return <div className="dev-settings">
+    <DeveloperHero number="01" eyebrow="Application access" title="A key for every connection." meta={loading ? 'Loading keys' : `${keys.length} active ${keys.length === 1 ? 'key' : 'keys'}`}>Give each application its own credential. Name your keys so you can recognize them, review their activity, and revoke access when a connection is no longer needed.</DeveloperHero>
+    <DeveloperNotice>{success}</DeveloperNotice><DeveloperNotice error onRetry={fetchKeys}>{error}</DeveloperNotice>
+    {recent && <section className="dev-secret-panel" aria-labelledby="new-api-key-title"><div><h4 id="new-api-key-title">Save your new API key</h4><p>This is the only time the full key is shown. Store it in your application’s secret settings or password manager.</p></div><DeveloperSecret key={recent.id} value={recent.value} label="new API key" onCopy={copy} copied={copied} initiallyVisible /><div><button type="button" className="dev-button" onClick={() => setRecent(null)}>I’ve saved this key</button></div></section>}
+    <section className="dev-panel" aria-labelledby="create-api-key-title"><div className="dev-panel-head"><div><h4 id="create-api-key-title">Create an API key</h4><p>Use a descriptive name for the application or environment.</p></div></div><form className="dev-panel-body" onSubmit={generate}><div className="dev-form-row"><label className="dev-field" htmlFor="api-key-label">Key name <input id="api-key-label" placeholder="For example, Production backend" value={label} maxLength={100} disabled={generating} onChange={event => setLabel(event.target.value)} /></label><button className="dev-button primary" type="submit" disabled={generating}>{generating ? <Loader2 size={15} className="dev-spin" /> : <Plus size={15} />}{generating ? 'Generating…' : 'Generate key'}</button></div><p className="dev-helper">Keys belong to your account and follow its API access permissions. Keep them out of public repositories and browser code.</p></form></section>
+    <section aria-labelledby="api-key-list-title"><div className="dev-section-heading"><div><h4 id="api-key-list-title">Your API keys</h4><p>Active credentials and their most recent recorded use.</p></div><span className="dev-count">{loading ? '—' : keys.length}</span></div>
+      {loading ? <DeveloperEmpty loading title="Loading your keys…" /> : keys.length === 0 ? <DeveloperEmpty title={error ? 'Key list unavailable' : 'No API keys yet'}>{error ? 'Try loading the list again.' : 'Create a key above to connect your first application.'}</DeveloperEmpty> : <div className="dev-resource-list">{keys.map(key => <article className="dev-resource" key={key.id}><div className="dev-resource-top"><div className="dev-resource-name"><h5>{key.label || 'Unnamed API key'}</h5><div className="dev-resource-meta"><span>Created {developerDate(key.created_at, 'Date unavailable')}</span><span>Last used: {developerDate(key.last_used_at)}</span></div></div><button type="button" className="dev-button danger" aria-label={`Revoke ${key.label || 'Unnamed API key'}`} disabled={Boolean(revokingId)} onClick={() => revoke(key)}>{revokingId === key.id ? <Loader2 size={14} className="dev-spin" /> : <Trash2 size={14} />}Revoke</button></div></article>)}</div>}
+    </section>
+    <aside className="dev-crosslink"><div><strong>Connecting an AI client?</strong><p>Use the MCP configuration guide for Claude Desktop, Cursor or a remote agent.</p></div><Link className="dev-button" to="/settings/integrations">Configure MCP <ArrowRight size={14} /></Link></aside>
+  </div>;
 }
-
-export default ApiKeySettings;

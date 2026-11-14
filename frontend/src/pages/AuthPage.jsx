@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, BarChart3, Check, Link2, Loader2, Moon, QrCode, Sun } from "lucide-react";
 import ForgotPasswordModal from "../components/auth/ForgotPasswordModal";
 import { PasswordField, PasswordRequirements, ProviderIcon } from "../components/auth/AuthFields";
@@ -16,6 +16,7 @@ const initialState = { name: "", email: "", password: "", confirmPassword: "", o
 
 export default function AuthPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const [mode, setMode] = useState(() => ["register", "signup"].includes(searchParams.get("mode")) ? "register" : "login");
   const [form, setForm] = useState(initialState);
   const [pendingUserId, setPendingUserId] = useState(null);
@@ -28,6 +29,7 @@ export default function AuthPage() {
   const [showForgotPassword, setShowForgotPassword] = useState(() => searchParams.get('recover') === '1');
   const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loginChallenge, setLoginChallenge] = useState(null);
   const [providers, setProviders] = useState([]);
   const [providerError, setProviderError] = useState(false);
   const [optionsVersion, setOptionsVersion] = useState(0);
@@ -57,12 +59,22 @@ export default function AuthPage() {
 
   useEffect(() => {
     if (searchParams.get("mode") === "features") { navigate("/#tools", { replace: true }); return; }
+    const timer = setTimeout(() => {
+    if (location.state?.mfa?.userId && location.state.mfa.loginChallenge) {
+      setPendingUserId(location.state.mfa.userId);
+      setLoginChallenge(location.state.mfa.loginChallenge);
+      setLoginUsesTwoFactor(true);
+      setMode('verify-login');
+      setMessage('Complete sign-in with your authenticator or backup code.');
+      return;
+    }
     // Browser navigation starts a fresh form flow; verification steps stay local.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMode(["register", "signup"].includes(searchParams.get("mode")) ? "register" : "login");
     setError(searchParams.get("error") || "");
     setMessage("");
-  }, [searchParams, navigate]);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [searchParams, navigate, location.state]);
 
   useEffect(() => {
     if (token && user && !accountLoading) navigate(safeReturnTo(searchParams.get('next')), { replace: true });
@@ -157,6 +169,7 @@ export default function AuthPage() {
 
       if (response.data?.data?.twoFactorRequired) {
         setPendingUserId(response.data.data.userId);
+        setLoginChallenge(requireAuthData(response, 'loginChallenge'));
         setLoginUsesTwoFactor(true);
         setMessage("Enter the 6-digit code from your authenticator app.");
         setForm(prev => ({ ...prev, otp: "" }));
@@ -201,7 +214,7 @@ export default function AuthPage() {
     setError("");
     setMessage("");
     try {
-      const response = await verifyLoginOtp({ userId: pendingUserId, otp: form.otp.trim() });
+      const response = await verifyLoginOtp({ userId: pendingUserId, otp: form.otp.trim(), ...(loginUsesTwoFactor ? { loginChallenge } : {}) });
       
       if (response.data?.data?.mustChangePassword) {
         setChangePasswordToken(response.data.data.changePasswordToken);
@@ -242,7 +255,8 @@ export default function AuthPage() {
 
   const switchMode = (newMode) => {
     setMode(newMode);
-    setSearchParams(previous => { const params = new URLSearchParams(previous); params.set('mode', newMode); params.delete('error'); params.delete('recover'); return params; }, { replace: true });
+    setLoginChallenge(null);
+    setSearchParams(previous => { const params = new URLSearchParams(previous); params.set('mode', newMode); params.delete('error'); params.delete('recover'); return params; }, { replace: true, state: null });
     setShowPassword(false);
     setError("");
     setMessage("");

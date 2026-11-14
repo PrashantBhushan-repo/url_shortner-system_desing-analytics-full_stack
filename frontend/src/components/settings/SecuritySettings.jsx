@@ -84,13 +84,13 @@ function SecuritySettings({
 
       {/* Top Banner Alert Notifications */}
       {securityMessage && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-xs font-semibold text-emerald-300 animate-fade-in">
+        <div role="status" className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-xs font-semibold text-emerald-300 animate-fade-in">
           <CheckCircle className="w-4.5 h-4.5 text-emerald-400 shrink-0" />
           <span>{securityMessage}</span>
         </div>
       )}
       {securityError && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 text-xs font-semibold text-rose-300 animate-fade-in">
+        <div role="alert" className="flex items-center gap-2.5 rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 text-xs font-semibold text-rose-300 animate-fade-in">
           <XCircle className="w-4.5 h-4.5 text-rose-400 shrink-0" />
           <span>{securityError}</span>
         </div>
@@ -141,6 +141,9 @@ function SecuritySettings({
               <div className="mt-2.5 flex items-center gap-3">
                 <button
                   type="button"
+                  role="switch"
+                  aria-label="Security email notifications"
+                  aria-checked={isEmailAlertsEnabled}
                   onClick={() => onToggleEmailAlerts(!isEmailAlertsEnabled)}
                   className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                     isEmailAlertsEnabled ? "settings-primary" : "bg-slate-700"
@@ -161,7 +164,7 @@ function SecuritySettings({
               <Bell className="w-5 h-5 text-purple-400" />
             </div>
           </div>
-          <p className="text-[11px] settings-muted leading-normal mt-3">Receive email alerts on new device logins and password updates.</p>
+          <p className="text-[11px] settings-muted leading-normal mt-3">{user?.role === 'ADMIN' ? 'New-device alerts always remain enabled for administrators. This preference controls other security notifications.' : 'Receive email alerts on new device logins and password updates.'}</p>
         </div>
 
       </div>
@@ -306,6 +309,7 @@ function SecuritySettings({
                         onClick={() => onRevokeSession(session.id)}
                         className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-2 text-rose-400 hover:bg-rose-500 hover:text-white transition cursor-pointer shrink-0"
                         title="Revoke session key"
+                        aria-label={`Revoke ${session.browser || 'browser'} session`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -385,7 +389,7 @@ function SecuritySettings({
             </span>
             <h3 className="text-lg font-bold settings-ink">Permanently Delete Account</h3>
             <p className="text-xs settings-muted leading-relaxed max-w-xl">
-              Permanently destroy your profile, generated short links, custom domains, webhooks, click analytics, and user parameters. This action is irreversible.
+              Permanently delete your profile, short links and their analytics, domains, and integrations. Transfer shared team ownership first. Accounts with billing or administrative audit records require support-assisted closure. This action is irreversible.
             </p>
           </div>
           {!showDeleteConfirm && (

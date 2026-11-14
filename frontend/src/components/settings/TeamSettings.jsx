@@ -158,10 +158,10 @@ function TeamSettings() {
   const isTeamManager = activeTeam && (activeTeam.role === "OWNER" || activeTeam.role === "ADMIN");
 
   return (
-    <div className="settings-radius border settings-border settings-surface p-6 shadow-xl space-y-6">
+    <div className="settings-team settings-radius border settings-border settings-surface p-6 shadow-xl space-y-6">
       <div className="border-b settings-border pb-5">
         <h2 className="text-xl font-bold settings-ink flex items-center gap-2">
-          <Users className="w-5 h-5 text-indigo-400" /> Team Workspace Space
+          <Users className="w-5 h-5 settings-accent" /> Team workspaces
         </h2>
         <p className="mt-1 text-xs settings-muted">
           Collaborate on link management and analytics. Invite members and control project parameters together.
@@ -221,10 +221,11 @@ function TeamSettings() {
             <h4 className="text-sm font-bold settings-ink">Create a Team Workspace</h4>
             <p className="text-xs settings-muted mt-1">You are not a member of any active team workspaces. Create one below to begin.</p>
           </div>
-          <form onSubmit={handleCreateTeam} className="flex gap-3 max-w-md mx-auto">
+          <form onSubmit={handleCreateTeam} className="settings-team-create flex gap-3 max-w-md mx-auto">
             <input
               type="text"
               placeholder="e.g. Acme Marketing Team"
+              aria-label="Team workspace name"
               value={teamName}
               onChange={(e) => setTeamName(e.target.value)}
               className="flex-1 rounded-2xl border settings-border settings-surface px-4 py-2.5 text-sm settings-ink outline-none focus:border-blue-500"

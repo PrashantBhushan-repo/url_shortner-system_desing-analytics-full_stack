@@ -4,7 +4,7 @@ import { config } from "../config/config.js";
 import { AppError } from "../utils/AppError.js";
 import { createUser, findUserByEmail } from "../repositories/user.repository.js";
 import { generateAuthUrl, getOauthUser } from "../services/oauth.service.js";
-import { issueTokenPair } from "../services/auth.service.js";
+import { createMfaChallenge, issueTokenPair } from "../services/auth.service.js";
 
 export const redirectToProvider = async (req, res) => {
   const { provider } = req.params;
@@ -101,7 +101,12 @@ export const handleProviderCallback = async (req, res, next) => {
       throw new AppError(`Your account is currently ${user.status.toLowerCase()}.`, 403);
     }
 
-    // Generate JWT token pair
+    if (user.twoFactorEnabled) {
+      const challenge = new URLSearchParams({ userId: user.id, loginChallenge: createMfaChallenge(user) });
+      return res.redirect(`${config.clientUrl}/oauth/callback#${challenge}`);
+    }
+
+    // Generate JWT token pair only after all required factors are satisfied.
     const tokenResult = await issueTokenPair(user, req);
 
     // Set refresh token cookie matching the normal login settings

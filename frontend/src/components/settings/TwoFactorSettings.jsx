@@ -28,6 +28,7 @@ function TwoFactorSettings({
   const [enableOtp, setEnableOtp] = useState("");
   const [disableOtp, setDisableOtp] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
   const isEnabled = Boolean(user?.twoFactorEnabled);
 
   useEffect(() => {
@@ -36,12 +37,15 @@ function TwoFactorSettings({
     setDisableOtp("");
   }, [isEnabled]);
 
-  const handleCopyCodes = () => {
+  const handleCopyCodes = async () => {
     if (!backupCodes || backupCodes.length === 0) return;
     const text = backupCodes.join("\n");
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopyError('');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { setCopyError('Copy is unavailable. Download the codes or select and copy them manually.'); }
   };
 
   const handleDownloadCodes = () => {
@@ -54,6 +58,7 @@ function TwoFactorSettings({
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
+    setTimeout(() => URL.revokeObjectURL(element.href), 1000);
   };
 
   return (
@@ -78,13 +83,13 @@ function TwoFactorSettings({
       {/* Success/Error Alerts */}
       <div className="mt-6 space-y-4">
         {message && (
-          <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-300 flex items-center gap-3">
+          <div role="status" className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-300 flex items-center gap-3">
             <ShieldCheck className="w-5 h-5 text-emerald-400" />
             <span>{message}</span>
           </div>
         )}
         {error && (
-          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 text-sm text-rose-300 flex items-center gap-3">
+          <div role="alert" className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 text-sm text-rose-300 flex items-center gap-3">
             <ShieldAlert className="w-5 h-5 text-rose-400" />
             <span>{error}</span>
           </div>
@@ -103,6 +108,7 @@ function TwoFactorSettings({
               <p className="text-xs settings-ink mt-0.5">Keep these in a safe offline location. Each code can be used exactly once if you lose your phone.</p>
             </div>
           </div>
+          {copyError && <p role="alert">{copyError}</p>}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 mt-4 font-mono text-sm">
             {backupCodes.map((code, index) => (
@@ -196,8 +202,9 @@ function TwoFactorSettings({
             {setupData?.manualEntryKey && (
               <div className="space-y-3 pt-2">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider settings-muted">Authenticator Code</label>
+                  <label htmlFor="enable-authenticator-code" className="block text-xs font-bold uppercase tracking-wider settings-muted">Authenticator Code</label>
                   <input
+                    id="enable-authenticator-code"
                     value={enableOtp}
                     onChange={(e) => setEnableOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="e.g. 123456"
@@ -245,9 +252,10 @@ function TwoFactorSettings({
             {isEnabled && (
               <div className="pt-4 border-t settings-border space-y-3">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider settings-muted">Disable Two-Factor Auth</label>
+                  <label htmlFor="disable-authenticator-code" className="block text-xs font-bold uppercase tracking-wider settings-muted">Disable Two-Factor Auth</label>
                   <p className="text-[11px] settings-muted mt-1">Provide your current 6-digit authenticator OTP to verify identity and deactivate MFA.</p>
                   <input
+                    id="disable-authenticator-code"
                     value={disableOtp}
                     onChange={(e) => setDisableOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="e.g. 123456"

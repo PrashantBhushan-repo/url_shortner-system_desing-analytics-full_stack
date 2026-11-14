@@ -4,30 +4,36 @@ import {
   findUserById,
   incrementTokenVersion,
   revokeRefreshTokensByUserId,
-  updateUserPassword,
   updateUserProfile,
   revokeRefreshTokenByIdAndUser,
   revokeOtherRefreshTokens,
+  findActiveRefreshTokenByHash,
 } from "../repositories/user.repository.js";
 import { getRedisClient } from "../config/redisClient.js";
-import { sendEmail, isSmtpConfigured } from "../utils/mailer.js";
-import { config } from "../config/config.js";
+import { sendEmail } from "../utils/mailer.js";
 import prisma from "../config/prismaClient.js";
+import { AppError } from '../utils/AppError.js';
 import { SALT_ROUNDS, generateOtp, hashOtp, toAuthError, hashToken } from "../utils/auth.utils.js";
 
 const OTP_MAX_ATTEMPTS = 5;
+const safeProfile = ({ passwordHash, twoFactorSecret, twoFactorBackupCodes, ...profile }) => profile;
+const requirePassword = user => {
+  if (!user.passwordHash) throw toAuthError('This account uses social sign-in. Use Forgot password to set an account password first.', 400);
+};
 
 export const changePasswordUser = async ({ currentPassword, newPassword }, user) => {
   const existingUser = await findUserById(user.id);
   if (!existingUser) throw toAuthError("User not found", 404);
 
+  requirePassword(existingUser);
   const passwordValid = await bcrypt.compare(currentPassword, existingUser.passwordHash);
-  if (!passwordValid) throw toAuthError("Current password is incorrect", 401);
+  if (!passwordValid) throw new AppError('Current password is incorrect', 401, null, 'CURRENT_PASSWORD_INVALID');
 
   const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-  await updateUserPassword(existingUser.id, passwordHash);
-  await incrementTokenVersion(existingUser.id);
-  await revokeRefreshTokensByUserId(existingUser.id);
+  await prisma.$transaction(async tx => {
+    await tx.user.update({ where: { id: existingUser.id }, data: { passwordHash, tokenVersion: { increment: 1 } } });
+    await tx.refreshToken.updateMany({ where: { userId: existingUser.id, revoked: false }, data: { revoked: true } });
+  });
 
   // Send password change notification email
   if (existingUser.securityEmailAlerts) {
@@ -60,8 +66,7 @@ export const getProfileUser = async (user) => {
   const existingUser = await findUserById(user.id);
   if (!existingUser) throw toAuthError("User not found", 404);
 
-  const { passwordHash, twoFactorSecret, ...safeUser } = existingUser;
-  return safeUser;
+  return safeProfile(existingUser);
 };
 
 export const updateProfileUser = async (payload, user) => {
@@ -83,16 +88,16 @@ export const updateProfileUser = async (payload, user) => {
   }
 
   const updatedUser = await updateUserProfile(user.id, updateData);
-  const { passwordHash, twoFactorSecret, ...safeUser } = updatedUser;
-  return safeUser;
+  return safeProfile(updatedUser);
 };
 
 export const requestEmailChange = async ({ currentPassword, newEmail }, user) => {
   const existingUser = await findUserById(user.id);
   if (!existingUser) throw toAuthError("User not found", 404);
 
+  requirePassword(existingUser);
   const passwordValid = await bcrypt.compare(currentPassword, existingUser.passwordHash);
-  if (!passwordValid) throw toAuthError("Current password is incorrect", 401);
+  if (!passwordValid) throw new AppError('Current password is incorrect', 401, null, 'CURRENT_PASSWORD_INVALID');
 
   const normalizedEmail = newEmail.toLowerCase();
   if (normalizedEmail === user.email.toLowerCase()) {
@@ -110,8 +115,6 @@ export const requestEmailChange = async ({ currentPassword, newEmail }, user) =>
   await client.set(key, JSON.stringify({ otpHash: hashOtp(otp), newEmail: normalizedEmail }), "EX", 60 * 10);
   await client.del(attemptsKey);
 
-  console.log(`🔑 [OTP Code] Purpose: email_change, Email: ${normalizedEmail}, Code: ${otp}`);
-
   try {
     await sendEmail({
       to: normalizedEmail,
@@ -119,15 +122,8 @@ export const requestEmailChange = async ({ currentPassword, newEmail }, user) =>
       text: `Your email change confirmation code is ${otp}. It expires in 10 minutes.`,
     });
   } catch (err) {
-    console.error(`❌ Email dispatch failed for ${normalizedEmail}:`, err.message);
-    const shouldBypass = config.nodeEnv !== "production" || 
-                         process.env.BYPASS_EMAIL_ERROR === "true" || 
-                         !isSmtpConfigured;
-    if (shouldBypass) {
-      console.log("⚠️ Bypassing email change verification email dispatch failure. Code logged above:", otp);
-    } else {
-      throw err;
-    }
+    await client.del(key, attemptsKey);
+    throw toAuthError('Unable to send the verification email. Please try again later.', 503);
   }
 
   return { message: "Confirmation code sent to your new email address" };
@@ -160,9 +156,15 @@ export const confirmEmailChange = async ({ otp, newEmail }, user) => {
   const existingUser = await findUserById(user.id);
   const oldEmail = existingUser.email;
 
-  await updateUserProfile(user.id, { email: parsed.newEmail, emailVerified: false });
-  await incrementTokenVersion(user.id);
-  await revokeRefreshTokensByUserId(user.id);
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.user.update({ where: { id: user.id }, data: { email: parsed.newEmail, emailVerified: true, tokenVersion: { increment: 1 } } });
+      await tx.refreshToken.updateMany({ where: { userId: user.id, revoked: false }, data: { revoked: true } });
+    });
+  } catch (error) {
+    if (error.code === 'P2002') throw toAuthError('Email already registered', 409);
+    throw error;
+  }
   await client.del(key);
   await client.del(attemptsKey);
 
@@ -195,7 +197,7 @@ export const confirmEmailChange = async ({ otp, newEmail }, user) => {
 
 export const getSecuritySessions = async (user) => {
   const refreshTokens = await prisma.refreshToken.findMany({
-    where: { userId: user.id },
+    where: { userId: user.id, revoked: false, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -240,6 +242,8 @@ export const revokeSession = async (id, user) => {
 
 export const revokeOtherSessions = async (currentRefreshToken, user) => {
   const currentTokenHash = hashToken(currentRefreshToken);
+  const current = await findActiveRefreshTokenByHash(currentTokenHash);
+  if (!current || current.userId !== user.id) throw toAuthError('Active session token required', 400);
   await revokeOtherRefreshTokens(user.id, currentTokenHash);
   return true;
 };
@@ -248,10 +252,18 @@ export const deleteUserAccount = async ({ currentPassword }, user) => {
   const existingUser = await findUserById(user.id);
   if (!existingUser) throw toAuthError("User not found", 404);
 
+  requirePassword(existingUser);
   const passwordValid = await bcrypt.compare(currentPassword, existingUser.passwordHash);
-  if (!passwordValid) throw toAuthError("Current password is incorrect", 401);
+  if (!passwordValid) throw new AppError('Current password is incorrect', 401, null, 'CURRENT_PASSWORD_INVALID');
 
-  await prisma.$transaction(async (tx) => {
+  const deletedCodes = await prisma.$transaction(async (tx) => {
+    if (await tx.payment.count({ where: { user_id: user.id } }) || await tx.adminAuditLog.count({ where: { admin_id: user.id } })) {
+      throw toAuthError('This account has billing or administrative audit records. Contact support to close it without losing those records.', 409);
+    }
+    if (await tx.team.count({ where: { owner_id: user.id, members: { some: { user_id: { not: user.id }, status: 'ACCEPTED' } } } })) {
+      throw toAuthError('Transfer ownership of shared teams before deleting your account.', 409);
+    }
+    const links = await tx.url.findMany({ where: { user_id: user.id }, select: { short_code: true } });
     // 1. Delete refresh tokens
     await tx.refreshToken.deleteMany({ where: { userId: user.id } });
 
@@ -261,12 +273,30 @@ export const deleteUserAccount = async ({ currentPassword }, user) => {
       data: { userId: null }
     });
 
-    // 3. Delete user's URLs (cascading to clicks, daily, and hourly stats)
+    // Explicitly remove dependencies with restrictive foreign keys.
+    await tx.click.deleteMany({ where: { url: { user_id: user.id } } });
+    await tx.urlStatsHourly.deleteMany({ where: { url: { user_id: user.id } } });
+    await tx.urlStatsDaily.deleteMany({ where: { url: { user_id: user.id } } });
+    await tx.engagementView.deleteMany({ where: { url: { user_id: user.id } } });
     await tx.url.deleteMany({ where: { user_id: user.id } });
+    await tx.subscription.deleteMany({ where: { user_id: user.id } });
+    await tx.apiKey.deleteMany({ where: { user_id: user.id } });
+    await tx.webhook.deleteMany({ where: { user_id: user.id } });
+    await tx.customDomain.deleteMany({ where: { user_id: user.id } });
+    await tx.teamMember.deleteMany({ where: { user_id: user.id } });
+    await tx.team.deleteMany({ where: { owner_id: user.id } });
+    await tx.couponRedemption.deleteMany({ where: { user_id: user.id } });
 
     // 4. Delete the User record
     await tx.user.delete({ where: { id: user.id } });
+    return links.map(link => link.short_code);
   });
+  const keys = deletedCodes.map(code => `short:${code}`);
+  keys.push(`status:${user.id}`, `email_change:${user.id}`, `2fa_setup:${user.id}`);
+  try { await getRedisClient().del(...keys); } catch {
+    // Deleting the account must not report a false failure after DB commit.
+    console.warn('Account removed; cached link cleanup needs attention.');
+  }
 
   return true;
 };

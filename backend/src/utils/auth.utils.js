@@ -21,7 +21,7 @@ export const hashOtp = (otp) => crypto.createHash("sha256").update(otp).digest("
 
 export const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
-export const createAccessToken = (user) => {
+export const createAccessToken = (user, sessionId) => {
   const expiresIn = user.role === "ADMIN" ? "10m" : (config.jwt.accessExpiresIn || "15m");
   return jwt.sign(
     {
@@ -29,6 +29,7 @@ export const createAccessToken = (user) => {
       email: user.email,
       role: user.role,
       tokenVersion: user.tokenVersion,
+      ...(sessionId ? { sessionId } : {}),
     },
     getJwtSecret(),
     { expiresIn },

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -31,6 +31,7 @@ import {
   Bot,
   Search,
   ChevronRight,
+  ChevronDown,
   SlidersHorizontal,
   Info,
   ArrowLeft,
@@ -51,6 +52,7 @@ import "./profile.css";
 import "./settings.css";
 import SiteHeader from '../layout/SiteHeader';
 import SiteFooter from '../layout/SiteFooter';
+import AccountAvatar from '../components/AccountAvatar';
 import { settingsPath } from '../routes/navigation';
 
 const initialProfileState = {
@@ -97,6 +99,14 @@ function SettingsPage({ defaultTab }) {
   const activeTab = defaultTab || resolveSettingsTab(location.search);
   const currentTab = SETTINGS_TABS.find(tab => tab.id === activeTab);
   const [settingsSearch, setSettingsSearch] = useState("");
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const contentPanel = useRef(null);
+  useLayoutEffect(() => {
+    // Reset only the reading pane; the shared sidebar keeps its position and focus order.
+    if (window.matchMedia('(min-width: 761px)').matches && !location.hash) {
+      contentPanel.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [activeTab, location.key, location.hash]);
   const matchingTabs = SETTINGS_TABS.filter(tab =>
     (tab.label + " " + tab.group + " " + tab.description).toLowerCase().includes(settingsSearch.trim().toLowerCase())
   );
@@ -272,8 +282,8 @@ function SettingsPage({ defaultTab }) {
       setSavingPassword(true);
       await changePassword(
         {
-          currentPassword: passwordForm.currentPassword.trim(),
-          newPassword: passwordForm.newPassword.trim(),
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
         },
         token
       );
@@ -362,10 +372,9 @@ function SettingsPage({ defaultTab }) {
 
     try {
       setEnablingTwoFactor(true);
-      await enableTwoFactor({ otp: otp.trim() }, token);
-      const profileRes = await getProfile(token);
-      const profileData = profileRes.data?.data || {};
-      setUser(profileData);
+      const response = await enableTwoFactor({ otp: otp.trim() }, token);
+      setBackupCodes(response.data?.data?.backupCodes || []);
+      setUser(previous => ({ ...previous, twoFactorEnabled: true }));
       setTwoFactorSetup(null);
       setTwoFactorMessage("Two-factor authentication is now enabled.");
     } catch (error) {
@@ -386,11 +395,10 @@ function SettingsPage({ defaultTab }) {
     try {
       setDisablingTwoFactor(true);
       await disableTwoFactor({ otp: otp.trim() }, token);
-      const profileRes = await getProfile(token);
-      const profileData = profileRes.data?.data || {};
-      setUser(profileData);
+      setUser(previous => ({ ...previous, twoFactorEnabled: false }));
+      setBackupCodes([]);
+      setTwoFactorSetup(null);
       setTwoFactorMessage("Two-factor authentication has been disabled.");
-      await loadTwoFactorSetup();
     } catch (error) {
       setTwoFactorError(error.response?.data?.message || "Unable to disable two-factor authentication.");
     } finally {
@@ -407,7 +415,7 @@ function SettingsPage({ defaultTab }) {
       setLoadingEmailChange(true);
       await changeEmailRequest(
         {
-          currentPassword: emailForm.currentPassword.trim(),
+          currentPassword: emailForm.currentPassword,
           newEmail: emailForm.newEmail.trim().toLowerCase(),
         },
         token
@@ -491,7 +499,7 @@ function SettingsPage({ defaultTab }) {
             <p>Your account, workspace, and integrations. One place to manage them.</p>
           </div>
           <div className="settings-account-chip">
-            <span className="settings-account-avatar">{(user?.name || "U").slice(0, 1).toUpperCase()}</span>
+            <span className="settings-account-avatar" aria-hidden="true"><AccountAvatar user={user} /></span>
             <div><strong>{user?.name || "Your account"}</strong><span>{user?.email || "Personal workspace"}</span></div>
             <span className="settings-account-role">{user?.role || "USER"}</span>
           </div>
@@ -500,7 +508,11 @@ function SettingsPage({ defaultTab }) {
         {/* Master Two-Column Layout */}
         <div className="profile-main-layout">
           {/* Navigation Sidebar */}
-          <aside className="profile-sidebar" aria-label="Settings navigation">
+          <aside className="profile-sidebar" aria-label="Settings navigation" data-expanded={navigationOpen}>
+            <button type="button" className="settings-mobile-menu" aria-expanded={navigationOpen} aria-controls="settings-navigation-links" onClick={() => setNavigationOpen(open => !open)}>
+              <span><small>Settings section</small><strong>{currentTab.label}</strong></span><ChevronDown size={18} aria-hidden="true" />
+            </button>
+            <nav className="settings-navigation-links" id="settings-navigation-links" aria-label="Settings sections" onKeyDown={event => { if (event.key === 'Escape') { setNavigationOpen(false);event.currentTarget.parentElement.querySelector('.settings-mobile-menu')?.focus(); } }}>
             <Link to="/dashboard" className="settings-back-pill">
               <ArrowLeft size={13} />Back to workspace
             </Link>
@@ -516,7 +528,7 @@ function SettingsPage({ defaultTab }) {
                 {groupTabs.map(tab => {
                   const Icon = tab.icon;
                   const isActive = activeTab === tab.id;
-                  return <Link key={tab.id} to={settingsPath(tab.id)} aria-current={isActive ? "page" : undefined} className={"profile-tab-button " + (isActive ? "is-selected" : "")}>
+                  return <Link key={tab.id} to={settingsPath(tab.id)} onClick={() => { setNavigationOpen(false);setSettingsSearch(''); }} aria-current={isActive ? "page" : undefined} className={"profile-tab-button " + (isActive ? "is-selected" : "")}>
                     <Icon size={16} /><span>{tab.label}</span>{isActive && <ChevronRight size={14} className="settings-nav-arrow" />}
                   </Link>;
                 })}
@@ -527,13 +539,14 @@ function SettingsPage({ defaultTab }) {
               <ShieldCheck size={14} style={{ color: "var(--lp-accent)" }} />
               <span>PBUrls Secure Session</span>
             </div>
+            </nav>
           </aside>
 
           {/* Active Settings Panel */}
-          <div className="profile-panel-container" id="settings-content">
+          <section ref={contentPanel} className="profile-panel-container settings-reading-pane" id="settings-content" aria-labelledby="settings-section-title" tabIndex={-1}>
             <div className="settings-section-heading">
               <span className="settings-section-icon"><currentTab.icon size={23} /></span>
-              <div><span className="settings-eyebrow">{currentTab.group}</span><h2>{currentTab.label}</h2><p>{currentTab.description}</p></div>
+              <div><span className="settings-eyebrow">{currentTab.group}</span><h2 id="settings-section-title">{currentTab.label}</h2><p>{currentTab.description}</p></div>
             </div>
             <div className="settings-content" key={activeTab}>
             {activeTab === "profile" && (
@@ -634,7 +647,7 @@ function SettingsPage({ defaultTab }) {
             {activeTab === "teams" && <TeamSettings />}
             </div>
             <aside className="settings-guidance"><Info size={18} /><div><strong>Good to know</strong><p>{currentTab.hint}</p></div></aside>
-          </div>
+          </section>
         </div>
       </main>
       <SiteFooter />

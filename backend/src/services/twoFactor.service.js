@@ -2,7 +2,8 @@ import { generateSecret, generateURI, verifySync } from "otplib";
 import QRCode from "qrcode";
 import crypto from "crypto";
 import { getRedisClient } from "../config/redisClient.js";
-import { findUserById, updateUserProfile } from "../repositories/user.repository.js";
+import { findUserById } from "../repositories/user.repository.js";
+import prisma from '../config/prismaClient.js';
 import { AppError } from "../utils/AppError.js";
 import { decryptSecret, encryptSecret, toAuthError } from "../utils/auth.utils.js";
 
@@ -11,7 +12,7 @@ const PENDING_2FA_TTL_SECONDS = 60 * 10;
 const pendingSetupKey = (userId) => `2fa_setup:${userId}`;
 
 const verifyTotp = (secret, token) =>
-  verifySync({ secret, token, epochTolerance: 1 }).valid;
+  verifySync({ secret, token, epochTolerance: 30 }).valid;
 
 const getStoredSecret = (user) => {
   if (!user.twoFactorSecret) {
@@ -30,16 +31,21 @@ export const setupTwoFactor = async (user) => {
     throw new AppError("Two-factor authentication is already enabled", 400);
   }
 
-  const secret = generateSecret();
+  const client = getRedisClient();
+  // StrictMode and retries must not replace a QR secret already displayed.
+  let secret = await client.get(pendingSetupKey(user.id));
+  if (!secret) {
+    const candidate = generateSecret();
+    await client.set(pendingSetupKey(user.id), candidate, 'EX', PENDING_2FA_TTL_SECONDS, 'NX');
+    secret = await client.get(pendingSetupKey(user.id));
+  }
+  if (!secret) throw toAuthError('Unable to create authenticator setup. Please try again.', 503);
   const otpauthUrl = generateURI({
     issuer: APP_NAME,
     label: existingUser.email,
     secret,
   });
   const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
-
-  const client = getRedisClient();
-  await client.set(pendingSetupKey(user.id), secret, "EX", PENDING_2FA_TTL_SECONDS);
 
   return {
     qrCodeDataUrl,
@@ -84,11 +90,12 @@ export const enableTwoFactor = async (user, otp) => {
     crypto.createHash("sha256").update(code.replace("-", "")).digest("hex")
   );
 
-  await updateUserProfile(user.id, {
+  const enabled = await prisma.user.updateMany({ where: { id: user.id, twoFactorEnabled: false, tokenVersion: existingUser.tokenVersion }, data: {
     twoFactorEnabled: true,
     twoFactorSecret: encryptSecret(pendingSecret),
     twoFactorBackupCodes: JSON.stringify(hashedCodes),
-  });
+  } });
+  if (enabled.count !== 1) throw toAuthError('Authenticator settings changed. Reload your account and try again.', 409);
   await client.del(pendingSetupKey(user.id));
 
   return { twoFactorEnabled: true, backupCodes: plaintextCodes };
@@ -110,11 +117,12 @@ export const disableTwoFactor = async (user, otp) => {
     throw toAuthError("Invalid authenticator code", 400);
   }
 
-  await updateUserProfile(user.id, {
+  const disabled = await prisma.user.updateMany({ where: { id: user.id, twoFactorEnabled: true, twoFactorSecret: existingUser.twoFactorSecret, tokenVersion: existingUser.tokenVersion }, data: {
     twoFactorEnabled: false,
     twoFactorSecret: null,
     twoFactorBackupCodes: null,
-  });
+  } });
+  if (disabled.count !== 1) throw toAuthError('Authenticator settings changed. Reload your account and try again.', 409);
 
   return { twoFactorEnabled: false };
 };

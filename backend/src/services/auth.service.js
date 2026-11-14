@@ -26,7 +26,6 @@ import {
   SALT_ROUNDS,
   createAccessToken,
   generateOtp,
-  getRequestMeta,
   hashOtp,
   hashToken,
   toAuthError,
@@ -45,6 +44,7 @@ const otpKey = (purpose, userId) => `${purpose}:${userId}`;
 const otpAttemptsKey = (purpose, userId) => `otp_attempts:${purpose}:${userId}`;
 const otpResendKey = (purpose, userId) => `otp_resend:${purpose}:${userId}`;
 const otpResendCountKey = (purpose, userId) => `otp_resend_count:${purpose}:${userId}`;
+export const createMfaChallenge = user => jwt.sign({ userId: user.id, scope: 'mfa_login' }, getJwtSecret(), { expiresIn: '5m', jwtid: crypto.randomUUID() });
 
 const withAuthErrorHandling = async (operation, fallbackMessage) => {
   try {
@@ -150,7 +150,7 @@ export const issueTokenPair = async (user, req = {}) => {
   const refreshTokenValue = crypto.randomBytes(32).toString("hex");
   const meta = await parseRequestMeta(req);
 
-  await withAuthErrorHandling(
+  const session = await withAuthErrorHandling(
     () =>
       createRefreshTokenRecord({
         userId: user.id,
@@ -161,7 +161,7 @@ export const issueTokenPair = async (user, req = {}) => {
   );
 
   return {
-    accessToken: createAccessToken(user),
+    accessToken: createAccessToken(user, session?.id),
     refreshToken: refreshTokenValue,
     tokenType: "Bearer",
   };
@@ -310,7 +310,8 @@ export const loginUser = async ({ email, password }, req = {}) => {
 
   if (user.twoFactorEnabled) {
     await recordLoginAttempt(user.id, req, true, "Password verified, 2FA required", "low");
-    return { twoFactorRequired: true, userId: user.id };
+    const loginChallenge = createMfaChallenge(user);
+    return { twoFactorRequired: true, userId: user.id, loginChallenge };
   }
 
   try {
@@ -391,9 +392,11 @@ const verifyBackupCode = async (user, code) => {
 
   // Remove the matched code
   backupCodes.splice(matchedIndex, 1);
-  await updateUserProfile(user.id, {
-    twoFactorBackupCodes: JSON.stringify(backupCodes),
+  const consumed = await prisma.user.updateMany({
+    where: { id: user.id, twoFactorBackupCodes: user.twoFactorBackupCodes },
+    data: { twoFactorBackupCodes: JSON.stringify(backupCodes) },
   });
+  if (consumed.count !== 1) throw toAuthError('Backup code already used. Try another code.', 400);
 
   return true;
 };
@@ -479,7 +482,7 @@ const checkAndNotifyNewDeviceLogin = async (user, meta) => {
   }
 };
 
-export const verifyLoginOtp = async ({ userId, otp }, req = {}) => {
+export const verifyLoginOtp = async ({ userId, otp, loginChallenge }, req = {}) => {
   const user = await findUserById(userId);
   if (!user || !user.emailVerified) {
     await recordLoginAttempt(userId, req, false, "Invalid login credentials", "high");
@@ -490,12 +493,18 @@ export const verifyLoginOtp = async ({ userId, otp }, req = {}) => {
 
   try {
     if (user.twoFactorEnabled) {
+      let challenge;
+      try { challenge = jwt.verify(loginChallenge, getJwtSecret()); } catch { throw toAuthError('Sign in with your password again before entering an authenticator or backup code.', 401); }
+      if (challenge.scope !== 'mfa_login' || challenge.userId !== userId || !challenge.jti) throw toAuthError('Invalid sign-in challenge', 401);
+      const usedKey = `mfa_login_used:${challenge.jti}`;
+      if (await getRedis().get(usedKey)) throw toAuthError('Sign-in challenge already used. Please sign in again.', 401);
       const isBackupCode = otp.includes("-") || otp.trim().length !== 6;
       if (isBackupCode) {
         await verifyBackupCode(user, otp);
       } else {
         await verifyTwoFactorLogin(userId, otp);
       }
+      if (await getRedis().set(usedKey, '1', 'EX', 300, 'NX') !== 'OK') throw toAuthError('Sign-in challenge already used. Please sign in again.', 401);
     } else {
       await verifyOtp("login_otp", userId, otp);
     }
@@ -548,16 +557,16 @@ export const refreshAccessToken = async ({ refreshToken }, req = {}) => {
   await revokeRefreshToken(stored.id);
 
   const newRefreshTokenValue = crypto.randomBytes(32).toString("hex");
-  const meta = getRequestMeta(req);
+  const meta = await parseRequestMeta(req);
 
-  await createRefreshTokenRecord({
+  const session = await createRefreshTokenRecord({
     userId: stored.userId,
     token: newRefreshTokenValue,
     ...meta,
   });
 
   return {
-    accessToken: createAccessToken(user),
+    accessToken: createAccessToken(user, session?.id),
     refreshToken: newRefreshTokenValue,
     tokenType: "Bearer",
   };

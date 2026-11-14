@@ -41,6 +41,7 @@ export const initSocket = (httpServer) => {
     verifyToken: token => jwt.verify(token, getJwtSecret()),
     findUser: id => prisma.user.findUnique({ where: { id }, select: { id: true, role: true, status: true, tokenVersion: true } }),
     findUrl: id => prisma.url.findUnique({ where: { id }, select: { id: true, user_id: true } }),
+    findSession: id => prisma.refreshToken.findUnique({ where: { id }, select: { userId: true, revoked: true, expiresAt: true } }),
   });
   io.use(async (socket, next) => {
     try {
@@ -53,6 +54,9 @@ export const initSocket = (httpServer) => {
   });
   io.on("connection", socket => {
     const expiration = socket.user.expiresAt ? setTimeout(() => socket.disconnect(true), Math.max(0, socket.user.expiresAt - Date.now())) : null;
+    const recheck = setInterval(async () => {
+      try { await access.authenticate(socket.accessToken); } catch { socket.disconnect(true); }
+    }, 30000);
     socket.on("join-url", async (rawId, ack) => {
       try {
         await access.authorizeRoom(socket.accessToken, rawId);
@@ -64,7 +68,7 @@ export const initSocket = (httpServer) => {
       }
     });
     socket.on("leave-url", rawId => { if (/^\d+$/.test(String(rawId))) socket.leave(`url:${BigInt(rawId)}`); });
-    socket.on("disconnect", () => clearTimeout(expiration));
+    socket.on("disconnect", () => { clearTimeout(expiration); clearInterval(recheck); });
   });
 
   // Subscribe directly to redis worker pub/sub channel

@@ -36,6 +36,7 @@ export const loginSchema = z.object({
 
 export const verifyLoginOtpSchema = z.object({
   userId: z.string().uuid(),
+  loginChallenge: z.string().min(1).max(4096).optional(),
   otp: z.string().trim().regex(/^(?:[0-9]{6}|[a-fA-F0-9]{6}-?[a-fA-F0-9]{6})$/, 'Enter a six-digit code or a valid backup code'),
 });
 
@@ -95,7 +96,7 @@ export const logoutSchema = z.object({
 });
 
 export const twoFactorOtpSchema = z.object({
-  otp: z.string().trim().length(6, "Enter a valid 6-digit code"),
+  otp: z.string().trim().regex(/^[0-9]{6}$/, "Enter a valid 6-digit code"),
 });
 
 export const deleteAccountSchema = z.object({

@@ -71,9 +71,8 @@ export default function ProfileSettings({
 
   const profileImagePreview = useMemo(() => {
     if (profileForm.profileImage) return profileForm.profileImage;
-    if (user?.profileImage) return user.profileImage;
     return null;
-  }, [profileForm.profileImage, user]);
+  }, [profileForm.profileImage]);
 
   const initials = getInitials(profileForm.name || user?.name, user?.email);
 
@@ -317,8 +316,9 @@ export default function ProfileSettings({
                 {emailStep === 1 ? (
                   <div className="profile-form-grid" style={{ gap: 14 }}>
                     <div className="profile-form-group">
-                      <label className="profile-form-label">New Email Address</label>
+                      <label htmlFor="settings-new-email" className="profile-form-label">New Email Address</label>
                       <input
+                        id="settings-new-email"
                         type="email"
                         required
                         value={emailForm.newEmail}
@@ -329,8 +329,9 @@ export default function ProfileSettings({
                     </div>
 
                     <div className="profile-form-group">
-                      <label className="profile-form-label">Confirm Current Password</label>
+                      <label htmlFor="settings-email-password" className="profile-form-label">Confirm Current Password</label>
                       <input
+                        id="settings-email-password"
                         type="password"
                         required
                         value={emailForm.currentPassword}
@@ -363,8 +364,9 @@ export default function ProfileSettings({
                 ) : (
                   <div className="profile-form-grid" style={{ gap: 14 }}>
                     <div className="profile-form-group" style={{ textAlign: "center" }}>
-                      <label className="profile-form-label">Enter 6-Digit OTP Code</label>
+                      <label htmlFor="settings-email-otp" className="profile-form-label">Enter 6-Digit OTP Code</label>
                       <input
+                        id="settings-email-otp"
                         type="text"
                         maxLength={6}
                         required

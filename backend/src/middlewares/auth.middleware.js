@@ -12,6 +12,12 @@ import bcrypt from "bcrypt";
 const STATUS_CACHE_PREFIX = "status:";
 const STATUS_CACHE_TTL = 300; // 5 minutes cache TTL
 
+const sessionIsActive = async (decoded, userId) => {
+  if (!decoded.sessionId) return true; // Existing access tokens expire normally.
+  const session = await prisma.refreshToken.findUnique({ where: { id: decoded.sessionId } });
+  return Boolean(session && session.userId === userId && !session.revoked && new Date(session.expiresAt) > new Date());
+};
+
 /**
  * Fetch and cache user status in Redis
  */
@@ -77,6 +83,7 @@ export const authMiddleware = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, getJwtSecret());
+    if (decoded.scope) throw new AppError('This token cannot access account resources', 401);
     const user = await findUserById(decoded.userId);
 
     if (!user) {
@@ -86,6 +93,7 @@ export const authMiddleware = async (req, res, next) => {
     if (decoded.tokenVersion !== undefined && decoded.tokenVersion !== user.tokenVersion) {
       throw new AppError("Session expired. Please sign in again.", 401);
     }
+    if (!await sessionIsActive(decoded, user.id)) throw new AppError('Session revoked. Please sign in again.', 401);
 
     // Verify account status
     const status = await getUserStatusCached(user.id);
@@ -102,6 +110,7 @@ export const authMiddleware = async (req, res, next) => {
     }
 
     req.user = { id: user.id, email: user.email, role: user.role };
+    req.sessionId = decoded.sessionId || null;
     next();
   } catch (err) {
     if (err instanceof AppError) {
@@ -125,7 +134,7 @@ export const optionalAuthMiddleware = async (req, res, next) => {
     }
     const decoded = jwt.verify(token, getJwtSecret());
     const user = await findUserById(decoded.userId);
-    if (user && user.status === "ACTIVE") {
+    if (user && user.status === "ACTIVE" && !decoded.scope && (decoded.tokenVersion === undefined || decoded.tokenVersion === user.tokenVersion) && await sessionIsActive(decoded, user.id)) {
       req.user = { id: user.id, email: user.email, role: user.role };
     }
     next();
