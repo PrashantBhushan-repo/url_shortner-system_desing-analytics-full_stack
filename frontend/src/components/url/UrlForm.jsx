@@ -79,7 +79,7 @@ function UrlForm({ onLinkCreated, onLinkUpdated, onLinkDeleted }) {
 
         if (userLimits?.custom_domain_allowed) {
           const domainsRes = await API.get("/domains");
-          if (!cancelled) setUserDomains(domainsRes.data?.data?.filter(d => d.verified) || []);
+          if (!cancelled) setUserDomains(domainsRes.data?.data?.filter(d => d.ready) || []);
         }
       } catch (err) {
         console.error("Failed to load user subscription plans:", err.message);
@@ -154,7 +154,7 @@ function UrlForm({ onLinkCreated, onLinkUpdated, onLinkDeleted }) {
       setEditExpiresAt(localDateTime(createdUrl.expiresAt));
       setSavedExpiry(createdUrl.expiresAt ?? null);
       setEditPassword("");
-      setEditCustomDomainId(createdUrl.customDomainId || "");
+      setEditCustomDomainId(userDomains.some(domain => domain.id === createdUrl.customDomainId) ? createdUrl.customDomainId : '');
       setIsEditing(false);
       
       // Reset inputs
@@ -371,7 +371,7 @@ function UrlForm({ onLinkCreated, onLinkUpdated, onLinkDeleted }) {
                       onChange={(e) => setCustomDomainId(e.target.value)}
                       className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2.5 text-xs text-white outline-none focus:border-blue-500"
                     >
-                      <option value="">Default (pburls.me)</option>
+                      <option value="">Default platform domain</option>
                       {userDomains.map((d) => (
                         <option key={d.id} value={d.id}>{d.domain}</option>
                       ))}

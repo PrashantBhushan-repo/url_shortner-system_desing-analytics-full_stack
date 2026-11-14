@@ -2,6 +2,7 @@ import { getRedisClient, isRedisReady } from "../config/redisClient.js";
 import { config } from "../config/config.js";
 import { trace, SpanStatusCode } from "@opentelemetry/api";
 import { recordCacheHit, recordCacheMiss } from "../telemetry/metrics.js";
+import { CACHE_READ, CACHE_FILL, CACHE_INVALIDATE, cacheKeys } from './urlCacheProtocol.js';
 
 const CACHE_PREFIX = "short:";
 const tracer = trace.getTracer("pburls-cache");
@@ -25,7 +26,7 @@ export const getCachedUrl = async (shortCode) => {
     },
     async (span) => {
       try {
-        const cached = await redis.get(cacheKey);
+        const [cached, generation] = await redis.eval(CACHE_READ, 2, ...cacheKeys(shortCode).slice(0,2));
         const hit = Boolean(cached);
         span.setAttribute("cache.hit", hit);
         span.setStatus({ code: SpanStatusCode.OK });
@@ -36,11 +37,11 @@ export const getCachedUrl = async (shortCode) => {
           recordCacheMiss("url_cache");
         }
 
-        if (!cached) return null;
+        if (!cached) return { cacheGeneration: generation };
         try {
-          return JSON.parse(cached);
+          return { ...JSON.parse(cached), cacheGeneration: generation };
         } catch {
-          return { id: null, longUrl: cached };
+          return { id: null, longUrl: cached, cacheGeneration: generation };
         }
       } catch (error) {
         span.recordException(error);
@@ -54,7 +55,7 @@ export const getCachedUrl = async (shortCode) => {
   );
 };
 
-export const setCachedUrl = async (shortCode, urlData, ttl = config.cacheTtl) => {
+export const setCachedUrl = async (shortCode, urlData, ttl = config.cacheTtl, generation = '0') => {
   if (!isRedisReady()) {
     return;
   }
@@ -75,7 +76,7 @@ export const setCachedUrl = async (shortCode, urlData, ttl = config.cacheTtl) =>
     async (span) => {
       try {
         const dataString = typeof urlData === "object" ? JSON.stringify(urlData) : JSON.stringify({ id: null, longUrl: urlData });
-        await redis.set(cacheKey, dataString, "EX", ttl);
+        await redis.eval(CACHE_FILL, 3, ...cacheKeys(shortCode), dataString, ttl, generation);
         span.setStatus({ code: SpanStatusCode.OK });
       } catch (error) {
         span.recordException(error);
@@ -107,7 +108,7 @@ export const invalidateCache = async (shortCode) => {
     },
     async (span) => {
       try {
-        await redis.del(cacheKey);
+        await redis.eval(CACHE_INVALIDATE, 2, ...cacheKeys(shortCode).slice(0,2));
         span.setStatus({ code: SpanStatusCode.OK });
       } catch (error) {
         span.recordException(error);

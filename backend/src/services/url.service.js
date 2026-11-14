@@ -16,13 +16,15 @@ import { config } from "../config/config.js";
 import bcrypt from "bcrypt";
 import { validateUrlGating } from "./planLimitService.js";
 import QRCode from "qrcode";
+import prisma from '../config/prismaClient.js';
+import { isDomainReady } from './customDomain.service.js';
 
 
-const formatUrlResponse = (url) => ({
+const formatUrlResponse = (url, domains = new Map()) => ({
   id: url.id.toString(),
   longUrl: url.long_url,
   shortCode: url.short_code,
-  shortUrl: `${config.baseUrl}/r/${url.short_code}`,
+  shortUrl: `${domains.get(String(url.custom_domain_id)) || config.baseUrl}/r/${url.short_code}`,
   customAlias: url.custom_alias,
   isActive: url.is_active,
   isAlive: url.is_alive ?? true,
@@ -34,6 +36,13 @@ const formatUrlResponse = (url) => ({
   passwordProtected: Boolean(url.password_hash),
   customDomainId: url.custom_domain_id ? url.custom_domain_id.toString() : null,
 });
+
+async function formatUrls(urls) {
+  const ids = [...new Set(urls.filter(url => url.custom_domain_id).map(url => String(url.custom_domain_id)))];
+  const domains = ids.length ? await prisma.customDomain.findMany({ where: { id: { in: ids.map(BigInt) } } }) : [];
+  const hosts = new Map(domains.filter(isDomainReady).map(domain => [String(domain.id), `https://${domain.domain}`]));
+  return urls.map(url => formatUrlResponse(url, hosts));
+}
 
 export const shortenUrl = async (longUrl, customAlias = null, expiresAt = null, user = null, password = null, customDomainId = null) => {
   let validatedExpiresAt = expiresAt;
@@ -53,17 +62,17 @@ export const shortenUrl = async (longUrl, customAlias = null, expiresAt = null, 
 
     try {
       const url = await createUrl(longUrl, customAlias, true, validatedExpiresAt, user?.id ?? null, passwordHash, customDomainId);
-      return formatUrlResponse(url);
+      return (await formatUrls([url]))[0];
     } catch (error) { if (isShortCodeConflict(error)) throw new AppError("Custom alias already taken", 409); throw error; }
   }
 
   const url = await insertWithUniqueCode(shortCode => createUrl(longUrl, shortCode, false, validatedExpiresAt, user?.id ?? null, passwordHash, customDomainId));
-  return formatUrlResponse(url);
+  return (await formatUrls([url]))[0];
 };
 
 export const getOriginalUrl = async (shortCode) => {
   const cachedUrl = await getCachedUrl(shortCode);
-  if (cachedUrl?.longUrl && cachedUrl.isActive !== undefined && cachedUrl.expiresAt !== undefined) {
+  if (cachedUrl?.longUrl && cachedUrl.isActive !== undefined && cachedUrl.expiresAt !== undefined && cachedUrl.customDomainId !== undefined && cachedUrl.trackingEnabled !== undefined) {
     if (!cachedUrl.isActive || (cachedUrl.expiresAt && new Date(cachedUrl.expiresAt) <= new Date())) throw new AppError("This short URL has expired or is inactive", 410);
     return { ...cachedUrl, isCacheHit: true };
   }
@@ -86,12 +95,15 @@ export const getOriginalUrl = async (shortCode) => {
     id: url.id.toString(),
     longUrl: url.long_url,
     passwordHash: url.password_hash,
+    customDomainId: url.custom_domain_id ? String(url.custom_domain_id) : null,
+    trackingEnabled: url.engagement_enabled === true,
+    trackingDisabled: url.tracking_disabled === true,
     isActive: url.is_active !== false,
     expiresAt: url.expires_at ?? null,
     isCacheHit: false,
   };
 
-  await setCachedUrl(shortCode, urlData);
+  await setCachedUrl(shortCode, urlData, undefined, cachedUrl?.cacheGeneration || '0');
 
   return urlData;
 };
@@ -103,7 +115,7 @@ export const getUrlStats = async (shortCode, user = null) => {
     throw new AppError("URL not found", 404);
   }
 
-  return formatUrlResponse(url);
+  return (await formatUrls([url]))[0];
 };
 
 export const getUrlHealthStatus = async (id) => {
@@ -223,7 +235,7 @@ export const updateShortUrl = async (shortCode, updates, user = null) => {
 
   await invalidateCache(shortCode);
 
-  return formatUrlResponse(updatedUrl);
+  return (await formatUrls([updatedUrl]))[0];
 };
 
 export const deactivateShortUrl = async (shortCode, user = null) => {
@@ -240,7 +252,7 @@ export const deactivateShortUrl = async (shortCode, user = null) => {
 
 export const listUserUrls = async (user = null) => {
   const urls = await listUrlsForUser(user?.id ?? null, user?.role ?? "USER");
-  return urls.map(formatUrlResponse);
+  return formatUrls(urls);
 };
 
 export const getUrlById = async (id, user = null) => {
@@ -251,7 +263,7 @@ export const getUrlById = async (id, user = null) => {
   if (url.user_id !== user?.id && user?.role !== "ADMIN") {
     throw new AppError("Unauthorized access to this URL", 403);
   }
-  return formatUrlResponse(url);
+  return (await formatUrls([url]))[0];
 };
 
 export const generateUrlQrCode = async (shortCode, user = null) => {
@@ -259,6 +271,6 @@ export const generateUrlQrCode = async (shortCode, user = null) => {
   if (!url) {
     throw new AppError("URL not found", 404);
   }
-  const shortUrl = `${config.baseUrl}/r/${url.short_code}`;
+  const shortUrl = (await formatUrls([url]))[0].shortUrl;
   return await QRCode.toDataURL(`${shortUrl}?src=qr`);
 };

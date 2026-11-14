@@ -1,4 +1,5 @@
 import pool from "../config/db.js";
+import { withCreationQuota } from '../services/linkCreationQuota.js';
 
 /**
  * Create a new URL entry in the database
@@ -16,7 +17,7 @@ export const createUrl = async (longUrl, shortCode, customAlias = false, expires
   `;
 
   const domainId = customDomainId ? BigInt(customDomainId) : null;
-  const result = await pool.query(query, [longUrl, shortCode, customAlias, expiresAt, userId, passwordHash, domainId]);
+  const result = await withCreationQuota(userId, client => client.query(query, [longUrl, shortCode, customAlias, expiresAt, userId, passwordHash, domainId]));
   return result.rows[0];
 };
 

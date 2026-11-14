@@ -1,6 +1,7 @@
 import prisma from "../config/prismaClient.js";
 import { getRedisClient, isRedisReady } from "../config/redisClient.js";
 import { PlanLimitError } from "../utils/AppError.js";
+import { isDomainReady } from './customDomain.service.js';
 
 const REDIS_PREFIX = "plan:";
 const CACHE_TTL = 300; // 5 minutes in seconds
@@ -10,18 +11,18 @@ const CACHE_TTL = 300; // 5 minutes in seconds
  * Entitlements are read from PostgreSQL so a failed Redis invalidation cannot
  * preserve access after a refund, expiry, or administrative plan change.
  */
-export const getActiveSubscription = async (userId) => {
+export const getActiveSubscription = async (userId, { db = prisma, cache = true } = {}) => {
   const cacheKey = `${REDIS_PREFIX}${userId}`;
   const redis = getRedisClient();
 
   // Administrators have managed access; retired demo identities receive no bypass.
-  const user = await prisma.user.findUnique({
+  const user = await db.user.findUnique({
     where: { id: userId },
     select: { email: true, role: true }
   });
 
   if (user?.role === "ADMIN") {
-    const businessPlan = await prisma.plan.findFirst({
+    const businessPlan = await db.plan.findFirst({
       where: { key: "business", is_active: true },
       include: { limit: true }
     });
@@ -42,7 +43,7 @@ export const getActiveSubscription = async (userId) => {
         }
       };
 
-      if (isRedisReady()) {
+      if (cache && db === prisma && isRedisReady()) {
         try {
           await redis.set(cacheKey, JSON.stringify(simulatedSub), "EX", CACHE_TTL);
         } catch (err) {
@@ -54,7 +55,7 @@ export const getActiveSubscription = async (userId) => {
   }
 
   // Fetch from database
-  const subscription = await prisma.subscription.findFirst({
+  const subscription = await db.subscription.findFirst({
     where: {
       user_id: userId,
       status: "ACTIVE",
@@ -72,7 +73,7 @@ export const getActiveSubscription = async (userId) => {
     },
   });
 
-  if (subscription && isRedisReady()) {
+  if (subscription && cache && db === prisma && isRedisReady()) {
     try {
       await redis.set(cacheKey, JSON.stringify(subscription), "EX", CACHE_TTL);
     } catch (err) {
@@ -82,7 +83,7 @@ export const getActiveSubscription = async (userId) => {
 
   if (subscription) return subscription;
   // Expired paid access falls back to Free. Existing links and payments are preserved.
-  const free = await prisma.plan.findUnique({ where: { key: "free" }, include: { limit: true } });
+  const free = await db.plan.findUnique({ where: { key: "free" }, include: { limit: true } });
   return free ? { id: "free-fallback", user_id: userId, plan_id: free.id, plan: free, billing_cycle: "MONTHLY", status: "ACTIVE", current_period_end: null, cancel_at_period_end: false } : null;
 };
 
@@ -103,8 +104,8 @@ export const invalidateSubscriptionCache = async (userId) => {
 /**
  * Boolean check against a PlanLimit field
  */
-export const hasFeature = async (userId, featureKey) => {
-  const sub = await getActiveSubscription(userId);
+export const hasFeature = async (userId, featureKey, options = {}) => {
+  const sub = await getActiveSubscription(userId, options);
   if (!sub || !sub.plan || !sub.plan.limit) {
     return false;
   }
@@ -114,8 +115,8 @@ export const hasFeature = async (userId, featureKey) => {
 /**
  * Verify URL count limit for the user
  */
-export const checkUrlLimit = async (userId) => {
-  const sub = await getActiveSubscription(userId);
+export const checkUrlLimit = async (userId, { db = prisma, cache = true } = {}) => {
+  const sub = await getActiveSubscription(userId, { db, cache });
   if (!sub || !sub.plan || !sub.plan.limit) {
     throw new PlanLimitError("max_urls", "No active subscription found.");
   }
@@ -125,7 +126,7 @@ export const checkUrlLimit = async (userId) => {
     return; // Unlimited
   }
 
-  const activeCount = await prisma.url.count({
+  const activeCount = await db.url.count({
     where: {
       user_id: userId,
       is_active: true,
@@ -170,17 +171,17 @@ export const getApiRateLimit = async (userId) => {
 /**
  * Validate URL parameters against the plan's limits
  */
-export const validateUrlGating = async (userId, { customAlias, expiresAt, password, customDomainId }) => {
+export const validateUrlGating = async (userId, { customAlias, expiresAt, password, customDomainId }, { db = prisma } = {}) => {
   // 1. Custom Alias
   if (customAlias) {
-    const allowed = await hasFeature(userId, "custom_alias_allowed");
+    const allowed = await hasFeature(userId, "custom_alias_allowed", { db });
     if (!allowed) {
       throw new PlanLimitError("custom_alias_allowed", "Custom aliases are not allowed on your current plan. Please upgrade.");
     }
   }
 
   // 2. Custom Expiry
-  const expiryAllowed = await hasFeature(userId, "custom_expiry_allowed");
+  const expiryAllowed = await hasFeature(userId, "custom_expiry_allowed", { db });
   if (!expiryAllowed) {
     if (!expiresAt) {
       // Default to 7 days
@@ -204,7 +205,7 @@ export const validateUrlGating = async (userId, { customAlias, expiresAt, passwo
 
   // 3. Password Protected Links
   if (password && typeof password === "string" && password.trim().length > 0) {
-    const allowed = await hasFeature(userId, "password_protected_links");
+    const allowed = await hasFeature(userId, "password_protected_links", { db });
     if (!allowed) {
       throw new PlanLimitError("password_protected_links", "Password-protected links are not allowed on your current plan. Please upgrade.");
     }
@@ -212,16 +213,16 @@ export const validateUrlGating = async (userId, { customAlias, expiresAt, passwo
 
   // 4. Custom Domain
   if (customDomainId) {
-    const allowed = await hasFeature(userId, "custom_domain_allowed");
+    const allowed = await hasFeature(userId, "custom_domain_allowed", { db });
     if (!allowed) {
       throw new PlanLimitError("custom_domain_allowed", "Custom domains are not allowed on your current plan. Please upgrade.");
     }
 
-    const domain = await prisma.customDomain.findUnique({
+    const domain = await db.customDomain.findUnique({
       where: { id: BigInt(customDomainId) }
     });
-    if (!domain || domain.user_id !== userId || !domain.verified) {
-      throw new PlanLimitError("custom_domain_allowed", "Invalid, unverified, or unauthorized custom domain selection.");
+    if (!domain || domain.user_id !== userId || !isDomainReady(domain)) {
+      throw new PlanLimitError("custom_domain_allowed", "Choose an owned custom domain with verified DNS and active HTTPS.");
     }
   }
 

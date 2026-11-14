@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-let cached=null, record=null, updates=null, gating=null, invalidated=[];
+let cached=null, record=null, updates=null, gating=null, invalidated=[], customDomains=[], ownedRecord=null;
 const row={id:1n,user_id:'owner',long_url:'https://example.com',short_code:'oldcode',is_active:true,custom_alias:true,expires_at:new Date('2030-01-01'),created_at:new Date('2026-01-01'),clicks_count:9};
 mock.module('../src/repositories/url.repository.js',{namedExports:{
   createUrl:async(long,code,alias,expires,user)=>({...row,long_url:long,short_code:code,custom_alias:alias,expires_at:expires,user_id:user}),
   findByShortCode:async()=>record,
-  findByShortCodeForUser:async(_code,user)=>user==='owner'?row:null,
+  findByShortCodeForUser:async(_code,user)=>user==='owner'?(ownedRecord||row):null,
   shortCodeExists:async()=>false,
   updateUrl:async(...args)=>{updates=args;return {...row,long_url:args[1],short_code:args[2],expires_at:args[4]};},
   deactivateUrl:async()=>true,listUrlsForUser:async()=>[],findById:async()=>record,
@@ -14,10 +14,25 @@ mock.module('../src/repositories/url.repository.js',{namedExports:{
 mock.module('../src/services/cache.service.js',{namedExports:{getCachedUrl:async()=>cached,setCachedUrl:async(_code,value)=>{cached=value;},invalidateCache:async code=>invalidated.push(code)}});
 mock.module('../src/services/planLimitService.js',{namedExports:{validateUrlGating:async(_id,params)=>{gating=params;return {expiresAt:params.expiresAt??new Date('2027-01-01')};}}});
 mock.module('../src/config/config.js',{namedExports:{config:{baseUrl:'https://short.example'}}});
+mock.module('../src/config/prismaClient.js',{defaultExport:{customDomain:{findMany:async()=>customDomains}}});
+mock.module('qrcode',{defaultExport:{toDataURL:async value=>value}});
 const service=await import('../src/services/url.service.js');
 
+test('active branded hosts are used in link details and QR codes; legacy or pending domains fall back safely', async()=>{
+  record={...row,custom_domain_id:5n};
+  customDomains=[{id:5n,domain:'go.brand.com',verified:true,verification_method:'dns-txt-v1',tls_ready:true}];
+  assert.equal((await service.getUrlById('1',{id:'owner'})).shortUrl,'https://go.brand.com/r/oldcode');
+  ownedRecord=record;
+  assert.equal(await service.generateUrlQrCode('oldcode',{id:'owner'}),'https://go.brand.com/r/oldcode?src=qr');
+  customDomains=[];
+  assert.equal((await service.getUrlById('1',{id:'owner'})).shortUrl,'https://short.example/r/oldcode');
+  customDomains=[{id:5n,domain:'go.brand.com',verified:true,tls_ready:true}];
+  assert.equal((await service.getUrlById('1',{id:'owner'})).shortUrl,'https://short.example/r/oldcode');
+  customDomains=[];record=null;ownedRecord=null;
+});
+
 test('cached redirects still expire; legacy cache cannot skip database validation',async()=>{
-  cached={id:'1',longUrl:'https://example.com',isActive:true,expiresAt:'2020-01-01'};
+  cached={id:'1',longUrl:'https://example.com',isActive:true,expiresAt:'2020-01-01',customDomainId:null,trackingEnabled:false};
   await assert.rejects(service.getOriginalUrl('oldcode'),error=>error.statusCode===410);
   cached={longUrl:'https://example.com'};record={...row,is_active:false};
   await assert.rejects(service.getOriginalUrl('oldcode'),error=>error.statusCode===410);

@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeLink, upsertLink, linkStatus, visibleLinks, trackedQrUrl, localDateTime } from "./linkModel.js";
+import { normalizeLink, upsertLink, linkStatus, visibleLinks, trackedQrUrl, passwordRedirectUrl, localDateTime } from "./linkModel.js";
 import { loadLinkReport } from "./analyticsApi.js";
+import { mapCountryStats, activityPeak } from './locationReport.js';
+
+test('map totals use all country aggregates rather than one paginated city page', () => {
+  const stats = mapCountryStats({ totalClicks: 60, rows: [{ country: 'US', clicks: 1 }], countries: [{ country: 'US', clicks: 27 }, { country: 'IN', clicks: 32 }, { country: 'Unknown', clicks: 1 }] });
+  assert.equal(stats.US.clicks, 27); assert.equal(stats.IN.clicks, 32);
+  assert.equal(stats.US.pct, '45.0'); assert.equal(stats.Unknown, undefined);
+});
+
+test('legacy country rows are summed, not overwritten, and invalid counts are ignored', () => {
+  const stats = mapCountryStats({ totalClicks: 10, rows: [{ country: 'us', clicks: 3 }, { country: 'US', clicks: 5 }, { country: 'Unknown', clicks: 2 }, { country: 'IN', clicks: -1 }] });
+  assert.equal(stats.US.clicks, 8); assert.equal(stats.US.pct, '80.0');
+  assert.equal(stats.IN, undefined); assert.deepEqual(mapCountryStats(null), {});
+});
+
+test('peak activity is an observed bucket, never fabricated for empty or zero traffic', () => {
+  assert.equal(activityPeak([]), null); assert.equal(activityPeak([{ label: '10:00', clicks: 0 }]), null);
+  assert.equal(activityPeak([{ label: '10:00', clicks: 3 }, { label: '11:00', clicks: 8 }]).label, '11:00');
+});
 
 test("editing an alias replaces the record by immutable ID", () => {
   const previous=normalizeLink({id:'1',shortCode:'oldcode',longUrl:'https://example.com',createdAt:'2026-10-01',clicksCount:12});
@@ -46,4 +64,14 @@ test("QR destinations preserve existing parameters and mark scans for analytics"
   assert.equal(destination.searchParams.get('campaign'),'launch');
   const time=new Date('2026-10-21T08:00:00Z');
   assert.equal(new Date(localDateTime(time)).getTime(),time.getTime());
+});
+test('password entry preserves QR and campaign attribution without forwarding unrelated query values', () => {
+  for (const marker of ['src=qr','qr=true','qr=1']) {
+    const url=new URL(passwordRedirectUrl('/api','https://pburls.online','QRtest','new-password',new URLSearchParams(`${marker}&utm_source=poster&error=true&password=old&unexpected=ignored`)));
+    assert.equal(url.pathname,'/r/QRtest'); assert.equal(url.searchParams.get('src'),'qr');
+    assert.equal(url.searchParams.get('utm_source'),'poster'); assert.equal(url.searchParams.get('password'),'new-password');
+    assert.equal(url.searchParams.has('error'),false); assert.equal(url.searchParams.has('unexpected'),false);
+  }
+  const plain=new URL(passwordRedirectUrl('/api','https://pburls.online','QRtest','password',new URLSearchParams()));
+  assert.equal(plain.searchParams.has('src'),false);
 });

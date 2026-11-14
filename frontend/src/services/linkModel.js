@@ -17,4 +17,16 @@ export function visibleLinks(links, query, status, sort = "newest") {
 }
 
 export function trackedQrUrl(value) { const url = new URL(value); url.searchParams.set('src','qr'); return url.href; }
+export function passwordRedirectUrl(apiBase, origin, shortCode, password, incoming) {
+  const destination = new URL(apiBase, origin);
+  destination.pathname = destination.pathname.replace(/\/api\/?$/, '') + '/r/' + encodeURIComponent(shortCode);
+  const query = new URLSearchParams({ password });
+  if (incoming.get('src') === 'qr' || ['true','1'].includes(incoming.get('qr'))) query.set('src','qr');
+  for (const key of ['utm_source','utm_medium','utm_campaign']) {
+    const value = incoming.get(key);
+    if (value && value.length <= 120 && ![...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) query.set(key,value);
+  }
+  destination.search = query.toString(); destination.hash = '';
+  return destination.href;
+}
 export function localDateTime(value) { if (!value) return ''; const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset()*60000).toISOString().slice(0,16); }

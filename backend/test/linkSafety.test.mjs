@@ -41,6 +41,18 @@ test("revoked and suspended socket sessions cannot join rooms", async () => {
   }
 });
 
+test('MFA challenges and revoked, expired or foreign sessions cannot open analytics sockets', async () => {
+  for (const [claims, session] of [
+    [{ userId: 'account-a', scope: 'mfa_login' }, null],
+    [{ userId: 'account-a', sessionId: 'session' }, { userId: 'account-a', revoked: true, expiresAt: new Date(Date.now() + 60000) }],
+    [{ userId: 'account-a', sessionId: 'session' }, { userId: 'account-b', revoked: false, expiresAt: new Date(Date.now() + 60000) }],
+    [{ userId: 'account-a', sessionId: 'session' }, { userId: 'account-a', revoked: false, expiresAt: new Date(0) }],
+  ]) {
+    const access = createSocketAuthorization({ verifyToken: () => claims, findUser: async () => ({ id: 'account-a', status: 'ACTIVE' }), findSession: async () => session, findUrl: async () => { throw Error('Must not reach link lookup'); } });
+    await assert.rejects(access.authenticate('fixture'));
+  }
+});
+
 test("analytics windows preserve partial days, zero buckets, and retention boundaries", () => {
   const now=new Date('2026-10-21T12:34:00Z');
   const {start,end}=analyticsWindow('24h',null,now);

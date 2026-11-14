@@ -4,6 +4,9 @@ import { API_BASE_URL } from './apiConfig.js';
 const ACCESS_TOKEN_STORAGE_KEY = "pburls_access_token";
 let accessTokenInMemory = null;
 let sessionEpoch = 0;
+const sessionListeners = new Set();
+export const getAuthSessionEpoch = () => sessionEpoch;
+export const subscribeAuthSession = listener => { sessionListeners.add(listener); return () => sessionListeners.delete(listener); };
 
 const readStoredAccessToken = () => {
   if (typeof window === "undefined") return null;
@@ -26,6 +29,7 @@ export const setAccessToken = (token) => {
 export const resetAuthSession = token => {
   sessionEpoch++;
   setAccessToken(token);
+  sessionListeners.forEach(listener => listener());
   processQueue(Object.assign(new Error("Account session changed"), { code: "ERR_CANCELED" }), null);
   isRefreshing = false;
 };
@@ -88,6 +92,12 @@ API.interceptors.response.use(
     }
 
     if (originalRequest.authEpoch !== sessionEpoch) return Promise.reject(error);
+    // An anonymous assistant request can legitimately ask the visitor to sign in.
+    // Preserve that typed reply; refreshing a nonexistent session would discard it.
+    if (originalRequest.url === '/assistant/v2/chat' && error.response?.status === 401 &&
+        error.response?.data?.code === 'AUTH_REQUIRED' && !originalRequest.headers?.Authorization) return Promise.reject(error);
+    // A failed password confirmation doesn't mean the signed-in session expired.
+    if (error.response?.data?.code === 'CURRENT_PASSWORD_INVALID') return Promise.reject(error);
     if (error.response?.status === 401 && !originalRequest._retry) {
       const refreshEpoch = sessionEpoch;
       if (

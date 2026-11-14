@@ -70,7 +70,7 @@ function QRCustomizer({ url, onClose }) {
     const qr = new QRCodeStyling({
       width: size,
       height: size,
-      data: url,
+      data: trackedQrUrl(url),
       image: logo || undefined,
       dotsOptions: {
         color: qrColor,
