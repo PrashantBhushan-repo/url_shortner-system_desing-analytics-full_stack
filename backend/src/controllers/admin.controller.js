@@ -322,6 +322,10 @@ export const listUrlsAdmin = async (req, res, next) => {
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
     const { search, status } = req.query;
+    const normalizedStatus = typeof status === "string" ? status.trim().toLowerCase() : "";
+    if (status !== undefined && (typeof status !== "string" || !["", "active", "inactive"].includes(normalizedStatus))) {
+      throw new AppError("Invalid link status filter", 400);
+    }
 
     const where = {};
     if (search) {
@@ -332,9 +336,9 @@ export const listUrlsAdmin = async (req, res, next) => {
         { user: { name: { contains: search, mode: "insensitive" } } },
       ];
     }
-    if (status === "active") {
+    if (normalizedStatus === "active") {
       where.is_active = true;
-    } else if (status === "inactive") {
+    } else if (normalizedStatus === "inactive") {
       where.is_active = false;
     }
 
@@ -344,6 +348,7 @@ export const listUrlsAdmin = async (req, res, next) => {
         skip,
         take: limit,
         include: {
+          _count: { select: { clicks: true } },
           user: {
             select: {
               name: true,
@@ -356,10 +361,11 @@ export const listUrlsAdmin = async (req, res, next) => {
       prisma.url.count({ where }),
     ]);
 
-    const formattedUrls = urls.map((u) => ({
-      ...u,
-      id: u.id.toString(),
-      custom_domain_id: u.custom_domain_id ? u.custom_domain_id.toString() : null,
+    const formattedUrls = urls.map(({ _count, ...url }) => ({
+      ...url,
+      id: url.id.toString(),
+      custom_domain_id: url.custom_domain_id ? url.custom_domain_id.toString() : null,
+      clicks_count: _count.clicks,
     }));
 
     res.status(200).json({
@@ -457,103 +463,38 @@ export const listAuditLogsAdmin = async (req, res, next) => {
     }
 
     if (includeLogins === "true") {
-      let adminUsers = [];
-      try {
-        adminUsers = await prisma.user.findMany({
-          where: { role: "ADMIN" },
-          select: { id: true, name: true, email: true },
-        });
-      } catch (userErr) {
-        console.warn("Error fetching admin users for login events:", userErr.message);
-      }
-
-      const adminUserIds = adminUsers.map((u) => u.id);
-      const adminUserMap = new Map(adminUsers.map((u) => [u.id, { name: u.name, email: u.email }]));
-
-      let loginWhere = {};
-      if (adminUserIds.length > 0) {
-        loginWhere.userId = { in: adminUserIds };
-      }
-      if (startDate || endDate) {
-        loginWhere.createdAt = {};
-        if (startDate) loginWhere.createdAt.gte = new Date(startDate);
-        if (endDate) loginWhere.createdAt.lte = new Date(endDate);
-      }
+      const adminUsers = await prisma.user.findMany({ where: { role: "ADMIN", ...(adminId ? { id: adminId } : {}) }, select: { id: true, name: true, email: true } });
+      const adminUserMap = new Map(adminUsers.map(user => [user.id, { name: user.name, email: user.email }]));
+      const includeAuth = (!targetType || targetType === "AuthSession") && (!action || ["auth.login_success", "auth.login_failed"].includes(action));
+      const loginWhere = { userId: { in: adminUsers.map(user => user.id) } };
+      if (action) loginWhere.success = action === "auth.login_success";
+      if (startDate || endDate) loginWhere.createdAt = { ...(startDate ? { gte: new Date(startDate) } : {}), ...(endDate ? { lte: new Date(endDate) } : {}) };
       if (search) {
+        const needle = search.toLowerCase();
+        const matchingIds = adminUsers.filter(user => `${user.name} ${user.email} ${user.id}`.toLowerCase().includes(needle)).map(user => user.id);
         loginWhere.OR = [
           { ip: { contains: search, mode: "insensitive" } },
           { device: { contains: search, mode: "insensitive" } },
           { location: { contains: search, mode: "insensitive" } },
+          { userId: { in: matchingIds } },
         ];
       }
-
-      let logs = [];
-      let loginEvents = [];
-
-      try {
-        logs = await prisma.adminAuditLog.findMany({
-          where,
-          include: {
-            admin: {
-              select: {
-                name: true,
-                email: true,
-              },
-            },
-          },
-        });
-      } catch (logErr) {
-        console.warn("Audit logs query error:", logErr.message);
-      }
-
-      try {
-        if (adminUserIds.length > 0) {
-          loginEvents = await prisma.loginEvent.findMany({
-            where: loginWhere,
-            orderBy: { createdAt: "desc" },
-            take: 100,
-          });
-        }
-      } catch (loginErr) {
-        console.warn("Login events query error:", loginErr.message);
-      }
-
-      const mappedLogins = loginEvents.map((evt) => ({
-        id: evt.id,
-        created_at: evt.createdAt,
-        admin_id: evt.userId || "system",
-        admin: adminUserMap.get(evt.userId) || { name: "System Administrator", email: "admin@pburls.com" },
-        action: evt.success ? "auth.login_success" : "auth.login_failed",
-        target_type: "AuthSession",
-        target_id: evt.userId || "unknown",
-        metadata: {
-          device: evt.device,
-          location: evt.location,
-          reason: evt.reason,
-          riskLevel: evt.riskLevel,
-        },
-        ip: evt.ip,
+      const [logs, auditTotal, loginEvents, loginTotal] = await Promise.all([
+        prisma.adminAuditLog.findMany({ where, include: { admin: { select: { name: true, email: true } } }, orderBy: [{ created_at: "desc" }, { id: "desc" }], take: skip + limit }),
+        prisma.adminAuditLog.count({ where }),
+        includeAuth ? prisma.loginEvent.findMany({ where: loginWhere, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: skip + limit }) : [],
+        includeAuth ? prisma.loginEvent.count({ where: loginWhere }) : 0,
+      ]);
+      const mappedLogins = loginEvents.map(evt => ({
+        id: `login:${evt.id}`, created_at: evt.createdAt, admin_id: evt.userId,
+        admin: adminUserMap.get(evt.userId), action: evt.success ? "auth.login_success" : "auth.login_failed",
+        target_type: "AuthSession", target_id: evt.userId,
+        metadata: { device: evt.device, location: evt.location, reason: evt.reason, riskLevel: evt.riskLevel }, ip: evt.ip,
       }));
-
-      const merged = [...logs, ...mappedLogins].sort(
-        (a, b) => new Date(b.created_at) - new Date(a.created_at)
-      );
-
-      const total = merged.length;
-      const paginated = merged.slice(skip, skip + limit);
-
-      return res.status(200).json({
-        success: true,
-        data: paginated,
-        pagination: {
-          total,
-          page,
-          limit,
-          pages: Math.ceil(total / limit) || 1,
-        },
-      });
+      const merged = [...logs, ...mappedLogins].sort((a,b) => new Date(b.created_at) - new Date(a.created_at) || String(b.id).localeCompare(String(a.id)));
+      const total = auditTotal + loginTotal;
+      return res.status(200).json({ success: true, data: merged.slice(skip, skip + limit), pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 } });
     }
-
     const [logs, total] = await prisma.$transaction([
       prisma.adminAuditLog.findMany({
         where,

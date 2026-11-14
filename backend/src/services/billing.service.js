@@ -262,7 +262,8 @@ async function saveRefundResult(payment, refund, entity) {
   if (current.status === 'PROCESSED') return current;
   if (status === 'PROCESSED') {
     await reconcileRefundBalance(payment, entity.id);
-    await prisma.billingRefund.update({ where: { id: refund.id }, data: { status: 'PROCESSED' } });
+    await prisma.billingRefund.updateMany({ where: { id: refund.id, processed_at: null }, data: { status: 'PROCESSED', processed_at: new Date() } });
+    await prisma.billingRefund.updateMany({ where: { id: refund.id, status: { not: 'PROCESSED' } }, data: { status: 'PROCESSED' } });
   }
   return prisma.billingRefund.findUnique({ where: { id: refund.id } });
 }

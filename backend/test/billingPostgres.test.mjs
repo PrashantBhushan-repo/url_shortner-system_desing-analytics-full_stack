@@ -62,6 +62,10 @@ test('local PostgreSQL billing: checkout, capture, profile snapshot, refund and 
       await billing.syncBillingRefund(user.id, paymentId);
       await billing.syncBillingRefund(user.id, paymentId);
       assert.equal((await tx.payment.findUnique({ where: { id: paymentId } })).refunded_amount, 25000);
+      const confirmedRefund = await tx.billingRefund.findUnique({ where: { payment_id: paymentId } });
+      assert.ok(confirmedRefund.processed_at instanceof Date);
+      await billing.syncBillingRefund(user.id, paymentId);
+      assert.equal((await tx.billingRefund.findUnique({ where: { payment_id: paymentId } })).processed_at.getTime(), confirmedRefund.processed_at.getTime());
       assert.equal(await tx.subscription.count({ where: { user_id: user.id, status: 'ACTIVE' } }), 0);
       assert.equal(await tx.billingRefund.count({ where: { payment_id: paymentId } }), 1);
       assert.equal((await billing.requestBillingRefund(user.id, request)).status, 'PROCESSED');

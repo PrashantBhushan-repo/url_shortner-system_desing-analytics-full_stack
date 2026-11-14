@@ -22,7 +22,7 @@ const table = getter => ({
   findFirst: async ({ where }) => [...getter()].reverse().find(row => matches(row, where)) || null,
   findMany: async ({ where = {} } = {}) => getter().filter(row => matches(row, where)),
   count: async ({ where = {} } = {}) => getter().filter(row => matches(row, where)).length,
-  create: async ({ data }) => { const row = { id: crypto.randomUUID(), created_at: new Date(), updated_at: new Date(), metadata: {}, refunded_amount: 0, status: 'REQUESTED', gateway_refund_id: null, payment_id: null, ...data }; getter().push(row); return row; },
+  create: async ({ data }) => { const row = { id: crypto.randomUUID(), created_at: new Date(), updated_at: new Date(), metadata: {}, refunded_amount: 0, status: 'REQUESTED', processed_at: null, gateway_refund_id: null, payment_id: null, ...data }; getter().push(row); return row; },
   update: async ({ where, data }) => { const row = getter().find(row => matches(row, where)); assert.ok(row, 'row to update exists'); Object.assign(row, data); return row; },
   updateMany: async ({ where, data }) => { const rows = getter().filter(row => matches(row, where)); rows.forEach(row => Object.assign(row, data)); return { count: rows.length }; },
   upsert: async ({ where, update, create }) => { const row = getter().find(row => matches(row, where)); if (row) { Object.assign(row, update); return row; } const fresh = { id: crypto.randomUUID(), created_at: new Date(), metadata: {}, refunded_amount: 0, subscription_id: null, ...create }; getter().push(fresh); return fresh; },
@@ -187,6 +187,8 @@ test('processed refund is completed only after reconciling the provider balance'
   reset(); refundResult.status = 'processed'; providerRefunds = [{ id: 'rfnd_1', amount: 10000 }];
   await billing.requestBillingRefund('alice', refundInput);
   assert.equal(refunds[0].status, 'PROCESSED'); assert.equal(payments[0].status, 'REFUNDED'); assert.equal(subscriptions[0].status, 'CANCELED');
+  assert.ok(refunds[0].processed_at instanceof Date); const firstConfirmed=refunds[0].processed_at;
+  await billing.syncBillingRefund('alice','payment-1'); assert.equal(refunds[0].processed_at,firstConfirmed);
 });
 
 test('a zero-charge coupon activates atomically without an unconfigured gateway or refundable fake charge', async () => {

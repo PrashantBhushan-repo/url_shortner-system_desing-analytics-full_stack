@@ -1,6 +1,6 @@
 import { trace, context } from "@opentelemetry/api";
 import { logs, SeverityNumber } from '@opentelemetry/api-logs';
-const allowed = new Set(['method', 'route', 'status_code', 'duration_ms', 'queue', 'outcome', 'wait_seconds', 'trace_sampled', 'error_type']);
+const allowed = new Set(['method', 'route', 'status_code', 'duration_ms', 'queue', 'outcome', 'wait_seconds', 'trace_sampled', 'error_type', 'request_id', 'assistant_stages', 'assistant_category', 'assistant_intent', 'knowledge_release', 'knowledge_detail']);
 
 const serviceName = process.env.OTEL_SERVICE_NAME || (
   process.env.IS_CHILD_WORKER === "true" ? "pburls-worker" : "pburls-backend"

@@ -1,9 +1,9 @@
 import express from "express";
+import { getAdminObservability } from '../controllers/adminObservability.controller.js';
 import prisma from "../config/prismaClient.js";
 import { AppError } from "../utils/AppError.js";
 import { currencyMinorFactor } from "../services/billingPolicy.js";
 import { authMiddleware, authorize, auditAdminAction, requireStepUpConfirmation, adminIpAllowlistMiddleware } from "../middlewares/auth.middleware.js";
-import { adminRateLimiter } from "../middlewares/rateLimit.middleware.js";
 import { listPlansAdmin, updatePlanAdmin, listSubscriptionsAdmin } from "../controllers/adminPlan.controller.js";
 import {
   listUsersAdmin,
@@ -47,7 +47,7 @@ const router = express.Router();
 router.use(adminIpAllowlistMiddleware);
 router.use(authMiddleware);
 router.use(authorize("ADMIN"));
-router.use(adminRateLimiter);
+router.get('/observability', getAdminObservability);
 router.get('/billing/recovery', listBillingRecovery);
 router.post('/billing/recovery/:id/retry', auditAdminAction('billing.recovery.retry', 'BillingRecoveryJob', req => req.params.id)(retryBillingRecovery));
 
@@ -187,6 +187,6 @@ router.patch("/coupons/:id", requireStepUpConfirmation, auditAdminAction("coupon
 
 // --- Dual Authorization Approval queue ---
 router.get("/approvals", listApprovalsAdmin);
-router.post("/approvals/:id/decide", decideApprovalAdmin);
+router.post("/approvals/:id/decide", auditAdminAction("approval.decide", "ApprovalRequest", req => req.params.id)(decideApprovalAdmin));
 
 export default router;

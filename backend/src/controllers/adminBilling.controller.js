@@ -3,6 +3,7 @@ import prisma from "../config/prismaClient.js";
 import { getRedisClient, isRedisReady } from "../config/redisClient.js";
 import { AppError } from "../utils/AppError.js";
 import { invalidateSubscriptionCache } from "../services/planLimitService.js";
+import { capturedPaymentEntity, refundTimeline, subscriptionCohorts } from '../services/financeReports.js';
 
 // Helper to invalidate dashboard cache
 const clearDashboardCache = async () => {
@@ -343,14 +344,14 @@ export const getReconciliationLogs = async (req, res, next) => {
     const captureEvents = await prisma.webhookEvent.findMany({
       where: { event_type: "payment.captured" },
       orderBy: { received_at: "desc" },
-      take: 100,
+      select: { event_id: true, payload: true, received_at: true },
     });
 
     // 2. Scan for payments in CREATED/FAILED state that have matching CAPTURED webhook payloads
     const mismatches = [];
     const unreconciledCreated = await prisma.payment.findMany({
       where: {
-        status: { in: ["CREATED", "FAILED"] },
+        status: { in: ["CREATED", "AUTHORIZED", "FAILED"] },
         created_at: { lte: new Date(Date.now() - 30 * 60 * 1000) } // older than 30 mins
       },
       include: { user: { select: { email: true } } },
@@ -360,9 +361,9 @@ export const getReconciliationLogs = async (req, res, next) => {
     for (const payment of unreconciledCreated) {
       // Find matching webhook event by order ID or payment ID
       const matchingEvent = captureEvents.find(evt => {
-        const payload = evt.payload || {};
-        const entity = payload.entity || payload.payment?.entity || {};
-        return entity.order_id === payment.gateway_order_id || entity.id === payment.gateway_payment_id;
+        const entity = capturedPaymentEntity(evt.payload);
+        return (Boolean(entity.order_id) && entity.order_id === payment.gateway_order_id)
+          || (Boolean(entity.id) && entity.id === payment.gateway_payment_id);
       });
 
       if (matchingEvent) {
@@ -459,84 +460,25 @@ export const getBillingReports = async (req, res, next) => {
       deferred: data.deferred,
     }));
 
-    // 2. Refund Trends
-    const refunds = await prisma.payment.findMany({
-      where: { status: { in: ["REFUNDED", "PARTIALLY_REFUNDED"] } },
-      select: { refunded_amount: true, amount: true, created_at: true },
-    });
-
-    const monthlyRefunds = {};
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = d.toLocaleString("default", { month: "short", year: "numeric" });
-      monthlyRefunds[key] = 0;
-    }
-
-    refunds.forEach((r) => {
-      const key = r.created_at.toLocaleString("default", { month: "short", year: "numeric" });
-      if (monthlyRefunds[key] !== undefined) {
-        monthlyRefunds[key] += r.refunded_amount || r.amount;
-      }
-    });
-
-    const refundReport = Object.entries(monthlyRefunds).map(([month, amount]) => ({
-      month,
-      refunded: amount,
-    }));
-
-    // 3. Cohort Churn Analysis Grid
-    // Group user signups by month (cohorts)
-    const users = await prisma.user.findMany({
-      select: { id: true, createdAt: true, subscriptions: { select: { status: true, started_at: true } } },
-      orderBy: { createdAt: "asc" },
-    });
-
-    const cohortGroups = {};
-    users.forEach((usr) => {
-      const signupDate = new Date(usr.createdAt);
-      const key = signupDate.toLocaleString("default", { month: "short", year: "numeric" });
-      if (!cohortGroups[key]) {
-        cohortGroups[key] = { name: key, totalUsers: 0, retained: [0, 0, 0, 0] };
-      }
-      cohortGroups[key].totalUsers++;
-
-      // Check if user has active sub starting in month + 1, +2, +3...
-      const activeSubs = usr.subscriptions || [];
-      activeSubs.forEach((sub) => {
-        if (sub.status === "ACTIVE") {
-          const subDate = new Date(sub.started_at);
-          const monthDiff = (subDate.getFullYear() - signupDate.getFullYear()) * 12 + (subDate.getMonth() - signupDate.getMonth());
-          for (let idx = 0; idx < 4; idx++) {
-            if (monthDiff >= idx && cohortGroups[key].retained[idx] !== undefined) {
-              cohortGroups[key].retained[idx]++;
-            }
-          }
-        }
-      });
-    });
-
-    // Format cohort data
-    const cohortReport = Object.values(cohortGroups).slice(-6).map((c) => {
-      const retentionPercentages = c.retained.map((count) => {
-        if (c.totalUsers === 0) return 0;
-        const pct = Math.round((count / c.totalUsers) * 100);
-        return Math.min(100, pct);
-      });
-      return {
-        cohort: c.name,
-        size: c.totalUsers,
-        m0: 100,
-        m1: retentionPercentages[1] || 0,
-        m2: retentionPercentages[2] || 0,
-        m3: retentionPercentages[3] || 0,
-      };
-    });
+    // Refund amounts use confirmed refunds, not the original purchase month.
+    const [refunds, refundEvents, refundedPayments, users] = await Promise.all([
+      prisma.billingRefund.findMany({ where: { status: "PROCESSED" }, select: { id: true, payment_id: true, gateway_refund_id: true, amount: true, processed_at: true } }),
+      prisma.webhookEvent.findMany({ where: { event_type: "refund.processed", processed: true }, select: { payload: true, received_at: true } }),
+      prisma.payment.findMany({ where: { refunded_amount: { gt: 0 } }, select: { id: true, gateway_payment_id: true, refunded_amount: true } }),
+      prisma.user.findMany({
+        select: { id: true, createdAt: true, subscriptions: { select: { status: true, started_at: true, current_period_end: true, canceled_at: true, cancel_at_period_end: true } } },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+    const refundReport = refundTimeline(refunds, refundEvents, refundedPayments, now);
+    const cohortReport = subscriptionCohorts(users, now);
 
     res.status(200).json({
       success: true,
       data: {
         revRec: revRecReport,
-        refunds: refundReport,
+        refunds: refundReport.refunds,
+        refundReporting: refundReport.refundReporting,
         cohorts: cohortReport,
       },
     });
@@ -576,63 +518,40 @@ export const decideApprovalAdmin = async (req, res, next) => {
       throw new AppError("Invalid decision status.", 400);
     }
 
-    const request = await prisma.approvalRequest.findUnique({ where: { id } });
-    if (!request) throw new AppError("Approval request not found.", 404);
-
-    if (request.status !== "PENDING") {
-      throw new AppError("Approval request already resolved.", 400);
-    }
-
     const adminUser = req.user;
-
-    // Prevent self-approval to enforce dual-control checks
-    if (request.requester_id === adminUser.id) {
-      throw new AppError("Enforce dual-control checks: Administrators cannot approve their own requests.", 400);
-    }
-
-    const payload = request.payload && typeof request.payload === "object" ? request.payload : {};
-
     let executionMessage = "";
-
-    if (status === "APPROVED") {
-      // Execute queued action
-      if (request.action === "payment.refund") {
-        const payment = await prisma.payment.findUnique({ where: { id: request.target_id } });
-        if (!payment) throw new AppError("Payment record no longer exists.", 404);
-
-        const refund = await requestAdministrativeRefund(payment.id, payload.amount, payload.reason || request.reason);
-        executionMessage = 'Refund request recorded with provider status: ' + refund.status + '.';
-      } else if (request.action === "subscription.change_plan") {
-        const sub = await prisma.subscription.findUnique({ where: { id: request.target_id } });
-        if (!sub) throw new AppError("Subscription record no longer exists.", 404);
-
-        const plan = await prisma.plan.findUnique({ where: { key: payload.planKey } });
-        if (!plan) throw new AppError("Target plan not found.", 404);
-
-        await prisma.subscription.update({
-          where: { id: sub.id },
-          data: {
-            plan_id: plan.id,
-            billing_cycle: payload.billingCycle || sub.billing_cycle,
-            status: "ACTIVE",
-          },
-        });
-
-        await invalidateSubscriptionCache(sub.user_id);
-        executionMessage = "Subscription tier modification applied successfully.";
+    let changedUser;
+    // Serialize each decision, including provider work. A crash rolls the
+    // decision back; the billing service's durable refund key makes retries safe.
+    const updated = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'approval:' + id}, 0))`;
+      const request = await tx.approvalRequest.findUnique({ where: { id } });
+      if (!request) throw new AppError("Approval request not found.", 404);
+      if (request.status !== "PENDING") throw new AppError("Approval request already resolved.", 409);
+      if (request.requester_id === adminUser.id) throw new AppError("Administrators cannot approve or reject their own requests.", 403);
+      const payload = request.payload && typeof request.payload === "object" ? request.payload : {};
+      if (status === "APPROVED") {
+        if (request.action === "payment.refund") {
+          const payment = await tx.payment.findUnique({ where: { id: request.target_id } });
+          if (!payment) throw new AppError("Payment record no longer exists.", 404);
+          const refund = await requestAdministrativeRefund(payment.id, payload.amount, payload.reason || request.reason);
+          executionMessage = 'Refund request recorded with provider status: ' + refund.status + '.';
+        } else if (request.action === "subscription.change_plan") {
+          const sub = await tx.subscription.findUnique({ where: { id: request.target_id } });
+          if (!sub) throw new AppError("Subscription record no longer exists.", 404);
+          const plan = await tx.plan.findUnique({ where: { key: payload.planKey } });
+          if (!plan || !plan.is_active) throw new AppError("Target plan is unavailable.", 400);
+          const billingCycle = payload.billingCycle || sub.billing_cycle;
+          if (!["MONTHLY", "QUARTERLY", "YEARLY"].includes(billingCycle)) throw new AppError("Invalid billing cycle.", 400);
+          await tx.subscription.update({ where: { id: sub.id }, data: { plan_id: plan.id, billing_cycle: billingCycle, status: "ACTIVE" } });
+          changedUser = sub.user_id;
+          executionMessage = "Subscription tier modification applied successfully.";
+        } else throw new AppError("Unsupported approval action.", 400);
       }
-    }
-
-    const updated = await prisma.approvalRequest.update({
-      where: { id },
-      data: {
-        status,
-        approver_id: adminUser.id,
-        approver_email: adminUser.email,
-        reason: reason || "Approved/Rejected by Finance Officer",
-      },
-    });
-
+      req.auditMetadata = { requestedAction: request.action, targetId: request.target_id, decision: status, reason: reason || null, requesterId: request.requester_id };
+      return tx.approvalRequest.update({ where: { id }, data: { status, approver_id: adminUser.id, approver_email: adminUser.email, reason: reason || request.reason } });
+    }, { timeout: 60000, maxWait: 5000 });
+    if (changedUser) await invalidateSubscriptionCache(changedUser);
     await clearDashboardCache();
 
     res.status(200).json({

@@ -27,6 +27,17 @@ function AdminDashboard() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [traceService, setTraceService] = useState("all");
+  const [traceViewer, setTraceViewer] = useState(null);
+  const [traceViewerError, setTraceViewerError] = useState('');
+  const [reprocessingWebhook, setReprocessingWebhook] = useState('');
+  const [decidingApproval, setDecidingApproval] = useState('');
+
+  useEffect(() => {
+    if (activeTab !== 'traces') return;
+    let active = true;
+    API.get('/admin/observability').then(response => { if (active) { setTraceViewer(response.data.data); setTraceViewerError(''); } }).catch(() => { if (active) setTraceViewerError('Unable to load the trace viewer configuration. Reload this page to retry.'); });
+    return () => { active = false; };
+  }, [activeTab]);
 
   // Overview Tab States
   const [overviewData, setOverviewData] = useState(null);
@@ -541,15 +552,19 @@ function AdminDashboard() {
 
   // Webhook reprocess
   const handleReprocessWebhook = async (eventId) => {
+    if (reprocessingWebhook) return;
     if (!window.confirm("Are you sure you want to force reprocess this webhook event?")) return;
+    setReprocessingWebhook(eventId);
     try {
       setError("");
       setSuccess("");
-      await API.post(`/admin/webhooks/events/${eventId}/reprocess`);
-      setSuccess("Webhook event successfully reprocessed.");
+      const response = await API.post(`/admin/webhooks/events/${eventId}/reprocess`);
+      setSuccess(response.data?.message || "Webhook event successfully reprocessed.");
       fetchWebhooks();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to reprocess webhook.");
+    } finally {
+      setReprocessingWebhook('');
     }
   };
 
@@ -727,6 +742,8 @@ function AdminDashboard() {
    * DUAL CONTROL DECISIONS
    */
   const handleApprovalDecisionSubmit = async (requestId, decision) => {
+    if (decidingApproval) return;
+    setDecidingApproval(requestId);
     try {
       setError("");
       setSuccess("");
@@ -739,6 +756,8 @@ function AdminDashboard() {
       fetchApprovalsQueue();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to submit approval decisions.");
+    } finally {
+      setDecidingApproval('');
     }
   };
 
@@ -825,15 +844,19 @@ function AdminDashboard() {
                       <option value="pburls-worker">Background Worker</option>
                     </select>
                   </label>
-                  <a
-                    href={`${import.meta.env.VITE_JAEGER_URL || "http://localhost:16686"}/search${traceService === "all" ? "" : `?service=${encodeURIComponent(traceService)}`}`}
+                  {traceViewer?.configured && <a
+                    href={traceViewer.exploreUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#E50914] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white transition hover:bg-[#F40B16]"
                   >
-                    Open Jaeger <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                    Open Grafana Traces <ExternalLink className="w-3.5 h-3.5" />
+                  </a>}
                 </div>
+              </div>
+
+              <div className="mt-5 text-sm text-slate-400">
+                {traceViewerError ? <p role="alert">{traceViewerError}</p> : traceViewer ? traceViewer.configured ? <><p>In Grafana Explore, select the Tempo data source, choose TraceQL, and paste this query. The service selector updates the query below.</p><code className="mt-2 block select-all">{traceService === 'all' ? '{}' : `{ resource.service.name = "${traceService}" }`}</code><p className="mt-2">Grafana must be running locally or accessible in the cloud. Its own login may be required. Sampling can mean some requests have no stored trace.</p></> : <p role="status">{traceViewer.message}</p> : <p role="status">Loading trace viewer configuration…</p>}
               </div>
 
               <div className="mt-8 grid grid-cols-1 gap-3 md:grid-cols-5">
@@ -1576,7 +1599,7 @@ function AdminDashboard() {
                             <span className={`px-2.5 py-0.5 rounded-full border text-[9px] font-bold ${
                               wh.processed ? "bg-emerald-950/30 border-emerald-500/40 text-emerald-400" : "bg-rose-950/30 border-rose-500/40 text-rose-400"
                             }`}>
-                              {wh.processed ? "PROCESSED" : "FAILED"}
+                              {wh.processed ? "PROCESSED" : wh.processing_error ? "FAILED" : "PENDING"}
                             </span>
                           </td>
                           <td className="p-4 text-slate-400 text-xs">{new Date(wh.received_at).toLocaleString("en-GB")}</td>
@@ -1584,9 +1607,10 @@ function AdminDashboard() {
                           <td className="p-4 text-right">
                             <button
                               onClick={() => handleReprocessWebhook(wh.id)}
+                              disabled={wh.processed || Boolean(reprocessingWebhook)}
                               className="text-cyan-400 hover:text-cyan-300 hover:underline uppercase font-bold text-xs cursor-pointer"
                             >
-                              Reprocess
+                              {wh.processed ? 'Completed' : reprocessingWebhook === wh.id ? 'Retrying…' : 'Reprocess'}
                             </button>
                           </td>
                         </tr>
@@ -1634,6 +1658,7 @@ function AdminDashboard() {
               <div className="p-12 text-center text-slate-400 bg-zinc-900/40 font-mono text-xs border border-zinc-800 rounded-3xl">NO_REVOPS_REPORTS_AVAILABLE</div>
             ) : (
               <div className="space-y-6">
+                {billingReports.refundReporting && <p className="text-xs text-slate-400">{billingReports.refundReporting.dateBasis}{billingReports.refundReporting.unattributedAmount > 0 && <> Historical refunds totalling ₹{(billingReports.refundReporting.unattributedAmount / 100).toLocaleString('en-IN')} have no recorded confirmation date and are excluded from the monthly chart.</>}</p>}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Revenue Recognition Line Chart */}
                   <div className="bg-zinc-900/80 border border-zinc-800 p-6 rounded-3xl shadow-xl">
@@ -1680,7 +1705,8 @@ function AdminDashboard() {
 
                 {/* Cohort Churn Matrix */}
                 <div className="bg-zinc-900/80 border border-zinc-800 p-6 rounded-3xl shadow-xl">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-white font-mono mb-4">CHURN COHORT RETENTION (%)</h3>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-white font-mono mb-4">SUBSCRIPTION RETENTION BY SIGNUP COHORT (%)</h3>
+                  <p className="text-xs text-slate-400 mb-4">Month 0 is the signup baseline. Later months show subscription coverage at month end (UTC); the current month is measured so far. Future months are not yet available.</p>
                   <div className="overflow-x-auto rounded-2xl border border-zinc-800">
                     <table className="w-full text-left border-collapse font-mono text-xs">
                       <thead>
@@ -1700,17 +1726,17 @@ function AdminDashboard() {
                             <td className="p-4 text-center text-slate-300">{c.size} Users</td>
                             <td className="p-4 text-center bg-emerald-950/40 text-emerald-400 font-bold">{c.m0}%</td>
                             <td className={`p-4 text-center font-bold ${
-                              c.m1 > 70 ? "bg-emerald-950/30 text-emerald-400" :
+                              c.m1 == null ? "text-slate-400" : c.m1 > 70 ? "bg-emerald-950/30 text-emerald-400" :
                               c.m1 > 40 ? "bg-amber-950/30 text-amber-400" : "bg-rose-950/30 text-rose-400"
-                            }`}>{c.m1}%</td>
+                            }`}>{c.m1 == null ? 'Not yet' : `${c.m1}%`}</td>
                             <td className={`p-4 text-center font-bold ${
-                              c.m2 > 70 ? "bg-emerald-950/30 text-emerald-400" :
+                              c.m2 == null ? "text-slate-400" : c.m2 > 70 ? "bg-emerald-950/30 text-emerald-400" :
                               c.m2 > 40 ? "bg-amber-950/30 text-amber-400" : "bg-rose-950/30 text-rose-400"
-                            }`}>{c.m2}%</td>
+                            }`}>{c.m2 == null ? 'Not yet' : `${c.m2}%`}</td>
                             <td className={`p-4 text-center font-bold ${
-                              c.m3 > 70 ? "bg-emerald-950/30 text-emerald-400" :
+                              c.m3 == null ? "text-slate-400" : c.m3 > 70 ? "bg-emerald-950/30 text-emerald-400" :
                               c.m3 > 40 ? "bg-amber-950/30 text-amber-400" : "bg-rose-950/30 text-rose-400"
-                            }`}>{c.m3}%</td>
+                            }`}>{c.m3 == null ? 'Not yet' : `${c.m3}%`}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1874,12 +1900,14 @@ function AdminDashboard() {
                               <>
                                 <button
                                   onClick={() => handleApprovalDecisionSubmit(app.id, "APPROVED")}
+                                  disabled={Boolean(decidingApproval)}
                                   className="text-emerald-400 border border-emerald-500/30 bg-emerald-950/20 hover:bg-emerald-900/30 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition uppercase"
                                 >
                                   Approve
                                 </button>
                                 <button
                                   onClick={() => handleApprovalDecisionSubmit(app.id, "REJECTED")}
+                                  disabled={Boolean(decidingApproval)}
                                   className="text-rose-400 border border-rose-500/30 bg-rose-950/20 hover:bg-rose-900/30 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition uppercase"
                                 >
                                   Reject

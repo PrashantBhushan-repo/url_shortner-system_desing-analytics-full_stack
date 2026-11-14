@@ -403,7 +403,10 @@ export const reprocessWebhookEvent = async (req, res, next) => {
       eventType: event.event_type,
     };
 
-    // Reset status to unprocessed and execute webhook business logic
+    if (event.processed) {
+      return res.status(200).json({ success: true, message: "This webhook was already processed. No payment operation was repeated." });
+    }
+    // Retry only unprocessed events; provider verification remains authoritative.
     await processWebhookPayload(event.event_id, event.event_type, event.payload);
 
     res.status(200).json({
