@@ -121,7 +121,7 @@ html:not(.dark) .assistant-v2 a{color:#245a3c}
 .assistant-cite{font-size:10px;line-height:1;vertical-align:super;margin-left:2px}
 .assistant-cite a{display:inline-block;min-width:16px;line-height:15px;padding:0 4px;border-radius:8px;background:var(--as-chip);text-decoration:none!important;text-align:center;font-weight:700}
 .assistant-sources{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px;margin-top:10px;border-top:1px dashed var(--as-line)}
-.assistant-sources a{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;background:var(--as-bg);border:1px solid var(--as-line);border-radius:999px;padding:4px 10px 4px 5px;text-decoration:none!important;color:var(--as-ink)!important;transition:border-color .15s}
+.assistant-sources a{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:12px;font-weight:500;background:var(--as-bg);border:1px solid var(--as-line);border-radius:14px;overflow-wrap:anywhere;padding:4px 10px 4px 5px;text-decoration:none!important;color:var(--as-ink)!important;transition:border-color .15s}
 .assistant-sources a:hover{border-color:var(--as-accent)}
 .assistant-source-ref{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:var(--as-chip);font-size:10px;font-weight:700}
 
@@ -275,11 +275,11 @@ html.dark .assistant-discovery{background:#111a15;color:#e6efe8;border-color:#2a
   .assistant-v2{bottom:max(16px,env(safe-area-inset-bottom));right:16px}
   /* Launcher keeps its label on phones so it is easy to notice. */
   .assistant-v2 .assistant-launcher{min-height:50px;padding:0 18px 0 15px;font-size:14.5px}
-  .assistant-dialog,.assistant-v2--wide .assistant-dialog{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;border:0;border-radius:0;box-shadow:none;animation-name:assistant-sheet}
+  .assistant-dialog,.assistant-v2--wide .assistant-dialog{position:fixed;inset:auto 0 auto 0;top:var(--as-vv-top,0);width:100%;max-width:none;height:var(--as-vv-h,100dvh);border:0;border-radius:0;box-shadow:none;animation-name:assistant-sheet}
   .assistant-dialog header{padding:calc(8px + env(safe-area-inset-top)) 8px 8px 14px}
   .assistant-thread-title{max-width:160px}
   .assistant-v2 .assistant-expand{display:none}
-  .assistant-messages{padding:16px 12px 8px}
+  .assistant-messages{padding:16px 12px 8px;overscroll-behavior:contain}
   .assistant-message--user{max-width:88%}
   .assistant-followups{margin-left:0}
   /* 16px stops iOS Safari from zooming into the page when the field is focused. */
@@ -312,6 +312,15 @@ html.dark .assistant-discovery{background:#111a15;color:#e6efe8;border-color:#2a
   .assistant-suggestions button span{display:none}
   .assistant-v2 .assistant-suggestions button{padding:9px 12px}
   .assistant-v2 .assistant-hint{display:none}
+}
+
+/* Phone landscape: use the whole screen (clear of notches) instead of a small floating box. */
+@media (max-height:520px) and (orientation:landscape){
+  .assistant-dialog,.assistant-v2--wide .assistant-dialog{position:fixed;inset:auto 0 auto 0;top:var(--as-vv-top,0);width:100%;max-width:none;height:var(--as-vv-h,100dvh);border:0;border-radius:0;box-shadow:none;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+  .assistant-v2 .assistant-expand{display:none}
+  .assistant-messages{overscroll-behavior:contain}
+  .assistant-composer{padding-block:6px calc(6px + env(safe-area-inset-bottom))}
+  .assistant-composer textarea{font-size:16px;max-height:84px}
 }
 
 /* ── Touch devices: no hover, bigger targets ─────────────────────────────── */

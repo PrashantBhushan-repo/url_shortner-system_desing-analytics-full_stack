@@ -217,12 +217,25 @@ export default function AssistantV2({ capabilities }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   useEffect(() => { if (open && (state.messages.length || state.busy)) endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }, [open, state.messages.length, state.busy, state.draft]);
-  // Phones: the assistant is a full-screen sheet, so the page behind must not scroll.
+  // Phones (portrait or landscape): the assistant is a full-screen sheet, so the page behind must
+  // not scroll, and the sheet must fit the *visible* area. An on-screen keyboard shrinks
+  // visualViewport but not the layout viewport on iOS Safari, which would otherwise hide the input.
   useEffect(() => {
-    if (!open || !window.matchMedia?.('(max-width: 640px)').matches) return;
-    const root = document.documentElement, previous = root.style.overflow;
-    root.style.overflow = 'hidden';
-    return () => { root.style.overflow = previous; };
+    if (!open || !window.matchMedia) return;
+    const root = document.documentElement, previous = root.style.overflow, vv = window.visualViewport;
+    const phone = window.matchMedia('(max-width: 640px), (max-height: 520px) and (orientation: landscape)');
+    const sync = () => {
+      const active = phone.matches;
+      root.style.overflow = active ? 'hidden' : previous;
+      if (active && vv) { root.style.setProperty('--as-vv-h', `${Math.round(vv.height)}px`); root.style.setProperty('--as-vv-top', `${Math.round(vv.offsetTop)}px`); }
+      else { root.style.removeProperty('--as-vv-h'); root.style.removeProperty('--as-vv-top'); }
+    };
+    sync();
+    vv?.addEventListener('resize', sync); vv?.addEventListener('scroll', sync); phone.addEventListener('change', sync);
+    return () => {
+      vv?.removeEventListener('resize', sync); vv?.removeEventListener('scroll', sync); phone.removeEventListener('change', sync);
+      root.style.overflow = previous; root.style.removeProperty('--as-vv-h'); root.style.removeProperty('--as-vv-top');
+    };
   }, [open]);
   // Tick only while a countdown is visible (cooldown or confirmation expiry).
   // `now` is refreshed synchronously when a new cooldown/preview appears, so the
