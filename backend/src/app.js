@@ -48,7 +48,6 @@ app.use(
 );
 // Origin-bound signed tokens protect this cookieless cross-origin collector.
 app.use('/api/tracking', trackingRoutes);
-app.use('/api/sites', sitesRoutes);
 app.use(
   cors({
     origin: config.clientUrl,
@@ -103,6 +102,7 @@ app.use("/api/api-keys", apiKeyRoutes);
 app.use("/api/webhooks", webhookRoutes);
 app.use("/api/teams", teamRoutes);
 app.use("/api/domains", domainRoutes);
+app.use('/api/sites', sitesRoutes); // needs express.json(), so it must stay below it
 app.use("/api/admin", adminRoutes);
 app.use("/api/subscription", subscriptionRoutes);
 app.use("/api/payments", paymentsRoutes);
