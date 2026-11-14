@@ -11,7 +11,7 @@ function fixture(t) {
     assert.ok(path.resolve(root).startsWith(path.join(os.tmpdir(), 'pburls-native-')));
     fs.rmSync(root, { recursive: true, force: true });
   });
-  fs.writeFileSync(path.join(root, '.env'), 'JWT_SECRET=development-secret\nOTEL_SDK_DISABLED=true\nMETRICS_PORT=9999\nOTEL_SERVICE_NAME=old-shared-service\nOTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://old-collector:4318/v1/traces\n');
+  fs.writeFileSync(path.join(root, '.env.development'), 'JWT_SECRET=development-secret\nOTEL_SDK_DISABLED=true\nMETRICS_PORT=9999\nOTEL_SERVICE_NAME=old-shared-service\nOTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://old-collector:4318/v1/traces\n');
   fs.writeFileSync(path.join(root, '.env.production.local'), 'JWT_SECRET=production-secret\n');
   return root;
 }
@@ -36,11 +36,11 @@ test('native roles share host connections while keeping worker identity and port
   assert.equal(worker.BASE_URL, 'http://localhost:5173');
 });
 
-test('native telemetry defaults supersede stale shared Docker settings', t => {
+test('selected file telemetry is respected while role names and metrics remain separate', t => {
   const env = nativeDevelopmentEnvironment({ role: 'backend', root: fixture(t), env: {}, dockerEnv });
-  assert.equal(env.OTEL_SDK_DISABLED, 'false');
+  assert.equal(env.OTEL_SDK_DISABLED, 'true');
   assert.equal(env.OTEL_EXPORTER_OTLP_ENDPOINT, 'http://localhost:4318');
-  assert.equal(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, '');
+  assert.equal(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, 'http://old-collector:4318/v1/traces');
   assert.equal(env.OTEL_TRACES_SAMPLER_ARG, '1');
   assert.equal(env.OBS_REQUEST_LOG_SAMPLE_RATIO, '1');
 });

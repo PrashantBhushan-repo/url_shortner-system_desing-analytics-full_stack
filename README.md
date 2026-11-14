@@ -8,11 +8,147 @@
 
 PBUrls is a modern, high-performance, enterprise-ready Software-as-a-Service (SaaS) URL shortener designed to support low-latency link redirection, real-time geolocation analytics, multi-tenant team workspaces, custom domains, and integrated subscription billing. 
 
+### Assistant rebuild: audit, scope and implementation plan
+
+The assistant rebuild begins with an audited, three-category design: simple
+conversation, approved product knowledge, and authorized live-data/action tools.
+Read the [Step 1 specification and audit](docs/assistant/README.md) for the tool
+contracts, knowledge lifecycle, security boundaries, telemetry requirements and
+evaluation scenarios. The [Step 2 protection gateway](docs/assistant/STEP_2_GATEWAY.md)
+is implemented behind a default-off v2 endpoint. [Step 3 routing and tool contracts](docs/assistant/STEP_3_ROUTER.md)
+add simple responses, clarification and safe operation preparation. Retrieval,
+executable tools, model calls and the replacement UI are not enabled yet.
+[Step 4 approved product knowledge](docs/assistant/STEP_4_KNOWLEDGE.md) adds 24 source-backed
+articles, section citations and validation. [Step 5 ingestion and hybrid retrieval](docs/assistant/STEP_5_RETRIEVAL.md)
+adds an isolated PostgreSQL 15/pgvector pipeline, Gemini embedding adapter and
+candidate evaluation. Production database cutover and real provider evaluation remain pending.
+[Step 6 authorized tools](docs/assistant/STEP_6_TOOLS.md) adds ten live-data/link
+operations, durable retry protection, confirmed mutations and cache recovery behind
+default-off execution flags. [Step 7 grounded answers and conversation](docs/assistant/STEP_7_GENERATION.md)
+adds Gemini selection of approved passages, verified citations, bounded owner-scoped
+context and durable token/cost accounting. Real provider quality and performance
+evaluation remain pending; all new assistant switches default off.
+[Step 8 replacement chat UI](docs/assistant/STEP_8_CHAT_UI.md) adds runtime UI selection,
+source links, exact change previews, cancellation and safe retries without persisting
+new chat transcripts in browser storage. The legacy widget stays available while v2 is disabled.
+
+The local database now runs PostgreSQL with pgvector in the same `pburls_db`
+container; native development still uses four infrastructure containers. See the
+[verified local migration record](docs/assistant/LOCAL_PGVECTOR_MIGRATION.md) for
+backup locations, checks and the remaining knowledge-ingestion steps. Production
+database migration remains separate.
+
+The [local knowledge validation report](docs/assistant/LOCAL_KNOWLEDGE_VALIDATION.md)
+records the active 24-article/70-section release and its first real Gemini
+retrieval evaluation. Runtime generation acceptance and production rollout remain
+separate; these retrieval measurements are not full chatbot latency or accuracy.
+
+### Connecting your own short-link domain
+
+Open **Settings → Custom domains** to register a hostname you own, add its routing
+and TXT proof records, and verify ownership. Production automatically provisions
+HTTPS through Nginx and Certbot. Only HTTPS-ready hostnames appear in the link
+form; generated links and QR codes then use that hostname. DNS belongs at the
+provider managing your nameservers, whether GoDaddy or Cloudflare.
+
+See the [custom-domain setup guide](infrastructure/CUSTOM_DOMAINS.md) for the exact
+DNS examples, activation states, local-development limits and EC2 troubleshooting.
+
+### Campaign attribution and destination engagement
+
+Short-link UTM source, medium and campaign labels are recorded separately from
+browser referrers. The same Analytics page includes optional active-time,
+page-view, scroll, section and goal reports for destination sites you control.
+Destination tracking is disabled by default and requires a consent-aware script
+integration. See the [setup and measurement guide](infrastructure/DESTINATION_ANALYTICS.md).
+
+To try destination tracking locally, run `node infrastructure/scripts/destination-demo.mjs`
+from the repository root. Create a short link to `http://localhost:8080/`, enable
+tracking for that link, open it, and choose **Allow analytics** on the demo site.
+The guide explains testing page time, navigation, section activity and goals.
+
+### Browser identification and privacy browsers
+
+Redirects pass the bounded `Sec-CH-UA` browser-brand header to the click worker.
+The worker prefers a recognized reported brand (including Brave, Edge, Opera and
+Vivaldi) and otherwise falls back to `ua-parser-js`. Missing or masked brands stay
+with their reported compatible identity: Brave may appear as Chrome on desktop
+or Android, or Safari on iOS. No JavaScript interstitial or fingerprinting is
+added to redirects. Browser labels are estimates, not authenticated identities.
+
+Browser and operating-system reports retain all grouped categories; the chart
+combines smaller categories into **Other** instead of dropping their click counts.
+Changes apply to newly processed clicks after restarting/deploying the backend
+and worker. Old Chrome rows cannot reliably be relabeled as Brave when the brand
+header was never stored. Destination engagement is separate: privacy controls
+can block its optional script or beacons while ordinary redirects still work.
+
 Built with scalability, security, and developer experience in mind, this project represents an industry-standard implementation of a distributed, microservices-style full-stack application.
 
 ---
 
 ## 🏗️ System Architecture
+
+### Account settings
+
+Account settings flow checks and deployment notes are documented in
+[Account settings verification](infrastructure/ACCOUNT_SETTINGS.md).
+
+### Link analytics and location accuracy
+
+The existing single-link Analytics page includes likely-human click counts,
+repeat non-bot visitor identifiers within the selected period, QR-marked click
+share and the busiest UTC hour/day. Growth is shown only with a complete prior
+period and a nonzero baseline; plan retention may prevent a valid comparison.
+Visitor identifiers and bot classification are estimates, not verified people.
+
+Use **Download image** on Analytics to save the full displayed report or its
+Traffic overview, Audience, Engagement or Locations section as a PNG. The image
+includes the short link, reporting period and snapshot time, using the current
+theme and filters. Controls and tracking setup snippets are excluded. This runs
+in the browser without uploading a report to an image service. Paginated tables
+include only the loaded page; select the desired location view before export.
+CSV export remains a separate option with its existing plan requirements.
+
+The location map aggregates **all matching country counts**, independently of
+the paginated city table. It supports country selection, search, city drill-down,
+visible API errors and retry. Coverage distinguishes country-level data from
+city-level data. Local/private and unresolved IPs remain unknown. Public-IP
+geolocation estimates a network location; VPNs and mobile routing can place a
+visitor in a different city. This does not collect GPS or street addresses.
+
+**Checking missing locations:** From `backend`, run `npm run geodb:check -- <public-IP>`.
+It reports the active database and whether that address can be resolved, without
+reading application secrets. A localhost click correctly returns no location;
+downloading a database cannot turn `127.0.0.1` into the visitor's public address.
+Test the deployed short link from an external connection, then allow the worker
+to process it and refresh the location report. Historical city labels are not
+rewritten by a database update.
+
+The production worker has a read-only database directory at
+`/srv/pburls-data/geoip` on EC2, mounted as `/var/lib/pburls-geoip` in its container.
+After downloading GeoLite2-City with your own MaxMind license, install the valid
+file there as `GeoLite2-City.mmdb` (directory mode `755`, file mode `644`) and
+recreate/restart the worker to load it. Never commit the license or database.
+Without that file, the packaged `geoip-lite` database remains the fallback.
+Downloading on your laptop alone does not update EC2. Nginx forwards its actual
+connection IP; Express trusts only the configured application proxy subnet.
+If you add a CDN or another proxy, configure and restrict that extra trust
+boundary before expecting accurate visitor IPs.
+
+Production includes a weekly systemd updater that validates a candidate before
+replacing the database and reloading only the worker. Add the MaxMind credential
+SecureString once, deploy this version, and run the first update on EC2. See
+[GeoIP update setup and commands](infrastructure/GEOIP_UPDATES.md).
+
+Regression checks are included in `npm --prefix frontend run test:workspace`
+and `npm --prefix backend run test:workspace`. The backend SQL test uses a local
+PostgreSQL database with rolled-back fixtures; unavailable local DBs are reported
+as skipped. `frontend/test/location.browser.mjs` exercises the page and map with
+fixture data using Playwright and installed Chrome. Set `PLAYWRIGHT_MODULE_PATH`
+to an installed Playwright package, or install it under the ignored
+`.artifacts/observability/location-qa` folder. Screenshots there are test fixtures,
+not production analytics.
 
 PBUrls uses a decoupled, event-driven architecture designed to keep the redirect event loop highly optimized while offloading heavy processes (like telemetry, logging, and notifications) to background queues.
 
@@ -106,7 +242,7 @@ This section outlines the technical implementation details of all core services 
 ### 7. On-the-Fly QR Code Engine
 *   **Compute-On-Demand Generation**: Generates QR codes dynamically on request as a Base64-encoded PNG image stream, saving substantial database and bucket storage space.
 *   **Reed-Solomon Error Correction**: Employs error correction algorithms (recovering up to 15% image damage), allowing the code to remain scan-friendly on physical prints or if decorated with custom styles.
-*   **Scanner Source Telemetry**: Automatically encodes a query parameter (`?qr=true`) inside the generated QR link. When scanned, the redirect controller extracts this flag to log QR scan analytics separately from standard web link clicks.
+*   **Scanner Source Telemetry**: Generated QR images encode `src=qr` in the short-link URL. The redirect controller carries this marker through password entry, and the analytics worker stores it as a QR-marked click. Older `qr=true` and `qr=1` links are also supported. A scan counts when the visitor opens the link, not when an image is generated or previewed. Re-download QR images created without this marker; existing image contents and historical clicks cannot be corrected retroactively.
 
 ---
 
@@ -177,9 +313,9 @@ Daily development runs PostgreSQL, Redis, Alloy and LGTM in Docker. The backend,
    ```
 
 2. **Configure Environment Variables:**
-   Copy the root `.env.example` to `.env` only if it does not exist, and fill in local settings. Compose reads this same file for database initialization and backend/worker settings. Keep `DB_*` credentials and `DATABASE_URL` consistent, especially with an existing database volume.
+   Copy root `.env.example` to `.env.development` only if it does not exist. Keep private production values separately in `.env.production`. These are the only two private environment files to maintain. Keep `DB_*`, native `DATABASE_URL` and container `DOCKER_DATABASE_URL` credentials consistent with the existing database volume.
 
-   Native Node development, production, CI, and frontend mode-specific examples are documented in [ENVIRONMENT.md](ENVIRONMENT.md). Real env files are ignored; only safe examples belong in Git.
+   All settings, automatic mode selection and AWS upload commands are documented in [ENVIRONMENT.md](ENVIRONMENT.md). Only root `.env.example` belongs in Git.
 
 3. **Start the four infrastructure containers:**
    ```bash
@@ -192,7 +328,7 @@ Daily development runs PostgreSQL, Redis, Alloy and LGTM in Docker. The backend,
    npm --prefix frontend ci
    npm --prefix backend run dev:setup
    ```
-   Configure native backend secrets in `backend/.env.development.local` using the development example. If no native `DATABASE_URL` is configured, the launcher derives it from the root Docker configuration and published database port. Existing private env files are retained; do not overwrite them. `dev:setup` generates Prisma, applies migrations and seeds plans; run it deliberately at setup or after schema changes, not on every restart.
+   Configure backend, worker, assistant and local Docker settings together in root `.env.development`. `dev:setup` generates Prisma, applies migrations and seeds plans; run it deliberately at setup or after schema changes, not on every restart.
 
 5. **Start backend and worker together, then frontend in a second terminal:**
    ```bash

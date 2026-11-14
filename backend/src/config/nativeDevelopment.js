@@ -1,7 +1,7 @@
-import { backendRoot, loadEnvironment, validateEnvironment } from './environment.js';
+import { repositoryRoot, loadEnvironment, validateEnvironment } from './environment.js';
 
 // Native-only profile. Never imported by production entry points or Compose services.
-export function nativeDevelopmentEnvironment({ role, env = process.env, root = backendRoot, dockerEnv = {} }) {
+export function nativeDevelopmentEnvironment({ role, env = process.env, root = repositoryRoot, dockerEnv = {} }) {
   if (!['backend', 'worker'].includes(role)) throw new Error('Native role must be backend or worker');
   const injected = { ...env };
   const result = { ...env, NODE_ENV: 'development' };
@@ -37,17 +37,17 @@ export function nativeDevelopmentEnvironment({ role, env = process.env, root = b
   result.IS_CHILD_WORKER = String(role === 'worker');
   result.OTEL_SERVICE_NAME = `pburls-${role}`;
   // A common METRICS_PORT must not make two processes bind the same port.
-  const backendPort = injected.BACKEND_METRICS_PORT || dockerEnv.BACKEND_METRICS_PORT || 9464;
-  const workerPort = injected.WORKER_METRICS_PORT || dockerEnv.WORKER_METRICS_PORT || 9465;
+  const backendPort = result.BACKEND_METRICS_PORT || dockerEnv.BACKEND_METRICS_PORT || 9464;
+  const workerPort = result.WORKER_METRICS_PORT || dockerEnv.WORKER_METRICS_PORT || 9465;
   if (Number(backendPort) === Number(workerPort)) throw new Error('Backend and worker metrics ports must differ');
   result.METRICS_PORT = String(role === 'backend' ? backendPort : workerPort);
-  result.OTEL_SDK_DISABLED = injected.OTEL_SDK_DISABLED ?? 'false';
-  result.OTEL_EXPORTER_OTLP_ENDPOINT = injected.OTEL_EXPORTER_OTLP_ENDPOINT || 'http://localhost:4318';
-  result.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = injected.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || '';
-  result.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = injected.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT || '';
-  result.OTEL_TRACES_SAMPLER = injected.OTEL_TRACES_SAMPLER || 'parentbased_traceidratio';
-  result.OTEL_TRACES_SAMPLER_ARG = injected.OTEL_TRACES_SAMPLER_ARG ?? '1';
-  result.OBS_REQUEST_LOG_SAMPLE_RATIO = injected.OBS_REQUEST_LOG_SAMPLE_RATIO ?? '1';
+  result.OTEL_SDK_DISABLED ??= 'false';
+  result.OTEL_EXPORTER_OTLP_ENDPOINT ||= 'http://localhost:4318';
+  result.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ||= '';
+  result.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT ||= '';
+  result.OTEL_TRACES_SAMPLER ||= 'parentbased_traceidratio';
+  result.OTEL_TRACES_SAMPLER_ARG ??= '1';
+  result.OBS_REQUEST_LOG_SAMPLE_RATIO ??= '1';
   validateEnvironment(result);
   return result;
 }

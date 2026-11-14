@@ -8,7 +8,7 @@ import { nativeDevelopmentEnvironment } from '../src/config/nativeDevelopment.js
 const mode = process.argv[2];
 if (!['backend', 'worker', 'setup', 'check'].includes(mode)) throw new Error('Usage: node scripts/dev.mjs backend|worker|setup|check');
 // Read only the Docker connection configuration; never inject its app settings or print secrets.
-const dockerFile = path.resolve(backendRoot, '../.env');
+const dockerFile = path.resolve(backendRoot, '../.env.development');
 const dockerEnv = fs.existsSync(dockerFile) ? dotenv.parse(fs.readFileSync(dockerFile)) : {};
 const env = nativeDevelopmentEnvironment({ role: mode === 'worker' ? 'worker' : 'backend', dockerEnv });
 

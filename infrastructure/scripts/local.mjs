@@ -20,17 +20,21 @@ if (!fullStack && command === 'build') throw new Error('Native development uses 
 if (!fullStack && command === 'up' && filtered.some(arg => ['backend', 'worker', 'frontend'].includes(arg))) {
   throw new Error('Application containers require --full-stack. Native development starts only db, redis, alloy and lgtm.');
 }
-const compose = ['compose', '--project-directory', root, '-f', path.join(root, 'docker-compose.yml'),
+const developmentFile = path.join(root, '.env.development');
+await stat(developmentFile).catch(() => { throw new Error('Create root .env.development from .env.example first.'); });
+const compose = ['compose', '--env-file', developmentFile, '--project-directory', root, '-f', path.join(root, 'docker-compose.yml'),
   '-f', path.join(root, 'infrastructure/observability/compose.local.yml')];
 if (!fullStack) compose.push('-f', path.join(root, 'infrastructure/observability/compose.native.yml'));
 // A renamed checkout must keep using the existing DB/Redis Compose project and volumes.
-const inventory = spawnSync('docker', ['inspect', '--format', '{{.Name}}|{{index .Config.Labels "com.docker.compose.project"}}', 'pburls_db', 'pburls_redis'], {
+const inventory = spawnSync('docker', ['inspect', '--format', '{{.Name}}|{{index .Config.Labels "com.docker.compose.project"}}|{{.Config.Image}}', 'pburls_db', 'pburls_redis'], {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
 });
 if (inventory.error) throw new Error('Docker is unavailable. Start Docker Desktop before running this command.');
 const projects = new Set();
+let existingDatabaseImage;
 for (const line of (inventory.stdout || '').trim().split('\n').filter(Boolean)) {
-  const [, project] = line.trim().split('|');
+  const [name, project, image] = line.trim().split('|');
+  if (name === '/pburls_db') existingDatabaseImage = image;
   if (!project || project === '<no value>') throw new Error('An existing PBUrls database container is not managed by Compose; configure its ownership before starting another stack.');
   projects.add(project);
 }
@@ -45,6 +49,9 @@ try { rememberedProject = (await readFile(projectFile, 'utf8')).trim(); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
 const project = existingProject || process.env.COMPOSE_PROJECT_NAME || rememberedProject || path.basename(root).toLowerCase().replace(/[^a-z0-9_-]/g, '');
 if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error('Invalid local Compose project name');
+if (command === 'up' && existingDatabaseImage && !existingDatabaseImage.startsWith('pgvector/pgvector:0.8.7-pg15-bookworm')) {
+  throw new Error('The existing local database needs a verified logical pgvector migration first. Run node backend/scripts/local-pgvector.mjs plan, then migrate --apply. Do not replace its image or reuse its Alpine data directory.');
+}
 compose.push('--project-name', project);
 // Keep volume selection stable even after `down` removes all discoverable containers.
 if (existingProject || command === 'up') await writeFile(projectFile, project + '\n');
@@ -79,7 +86,7 @@ async function materialize(app, entries) {
 }
 if (fullStack && ['up', 'build', 'check'].includes(command)) {
   const backend = await materialize('backend', ['.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'server.js', 'otel.js', 'src', 'prisma', 'scripts', 'worker', 'bin']);
-  const frontend = await materialize('frontend', ['.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'index.html', 'vite.config.js', 'src', 'public', 'nginx.conf', 'nginx-http.conf', 'nginx-routes.conf', 'nginx-security.conf']);
+  const frontend = await materialize('frontend', ['.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'index.html', 'vite.config.js', 'env.mjs', 'src', 'public', 'nginx.conf', 'nginx-http.conf', 'nginx-routes.conf', 'nginx-security.conf']);
   const contextId = createHash('sha256').update(root).update(backend).update(frontend).digest('hex').slice(0, 20);
   const override = path.join(cache, `compose-${contextId}.json`);
   await writeFile(override, JSON.stringify({ services: { backend: { build: { context: backend } }, worker: { build: { context: backend } }, frontend: { build: { context: frontend } } } }));

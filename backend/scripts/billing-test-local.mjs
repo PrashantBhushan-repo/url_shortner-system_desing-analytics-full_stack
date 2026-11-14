@@ -19,7 +19,7 @@ if (!config.razorpay.keyId.startsWith('rzp_test_') || !['localhost', '127.0.0.1'
 await fs.mkdir(stateDir, { recursive: true });
 if (!config.razorpay.webhookSecret) {
   const secret = crypto.randomBytes(32).toString('hex');
-  const envPath = path.join(root, '.env.development.local');
+  const envPath = path.join(root, '../.env.development');
   const existing = await fs.readFile(envPath, 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '';
     throw error;
@@ -27,7 +27,7 @@ if (!config.razorpay.webhookSecret) {
   const line = 'RAZORPAY_WEBHOOK_SECRET=' + secret;
   await fs.writeFile(envPath, /^RAZORPAY_WEBHOOK_SECRET\s*=/m.test(existing) ? existing.replace(/^RAZORPAY_WEBHOOK_SECRET\s*=.*$/m, line) : existing.trimEnd() + '\n' + line + '\n');
   config.razorpay.webhookSecret = secret;
-  console.log('Webhook secret stored in backend/.env.development.local (not printed).');
+  console.log('Webhook secret stored in root .env.development (not printed).');
 }
 const { default: app } = await import('../src/app.js');
 const api = app.listen(5000, '127.0.0.1');

@@ -4,20 +4,28 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
 export const backendRoot = fileURLToPath(new URL('../../', import.meta.url));
+export const repositoryRoot = path.resolve(backendRoot, '..');
 const modes = ['development', 'production', 'test'];
 
 // Existing process variables always win. Never read files from the caller's cwd.
-export function loadEnvironment({ root = backendRoot, env = process.env } = {}) {
+export function loadEnvironment({ root = repositoryRoot, env = process.env } = {}) {
   const mode = env.NODE_ENV || 'development';
   if (!modes.includes(mode)) throw new Error('NODE_ENV must be development, production, or test');
-  const names = [`.env.${mode}.local`, `.env.${mode}`];
-  // Legacy files are development-only: they must never leak into production or CI.
-  if (mode === 'development') names.push('.env.local', '.env');
+  // One authoritative file per mode. CI/tests use injected values only.
+  // Never fall back to generic, backend-local or another environment's files.
+  const names = mode === 'test' ? [] : [`.env.${mode}`];
   const loaded = [];
   for (const name of names) {
     const filename = path.join(root, name);
     if (!fs.existsSync(filename)) continue;
-    const parsed = dotenv.parse(fs.readFileSync(filename));
+    const content = fs.readFileSync(filename, 'utf8');
+    const keys = new Set();
+    for (const line of content.split(/\r?\n/)) {
+      const key = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/)?.[1];
+      if (key && keys.has(key)) throw new Error(`${name}: duplicate setting ${key}`);
+      if (key) keys.add(key);
+    }
+    const parsed = dotenv.parse(content);
     if (parsed.NODE_ENV && parsed.NODE_ENV !== mode) {
       throw new Error(`${name}: NODE_ENV conflicts with selected ${mode} mode`);
     }

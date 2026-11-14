@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { backendRoot, loadEnvironment, validateEnvironment } from '../src/config/environment.js';
+import { backendRoot, repositoryRoot, loadEnvironment, validateEnvironment } from '../src/config/environment.js';
 
 function fixture(t, files) {
   const prefix = path.join(os.tmpdir(), 'pburls-env-');
@@ -26,10 +26,10 @@ test('development resolves by priority without overwriting injected variables', 
   const env = { PORT: '5010' };
   const result = loadEnvironment({ root, env });
   assert.equal(result.mode, 'development');
-  assert.equal(env.JWT_SECRET, 'private');
+  assert.equal(env.JWT_SECRET, 'mode');
   assert.equal(env.PORT, '5010');
-  assert.equal(env.LEGACY, 'yes');
-  assert.equal(env.LOCAL, 'yes');
+  assert.equal(env.LEGACY, undefined);
+  assert.equal(env.LOCAL, undefined);
   assert.equal(env.MODE, 'yes');
 });
 
@@ -37,7 +37,7 @@ test('production and test never inherit generic or development secrets', t => {
   const root = fixture(t, {
     '.env': 'JWT_SECRET=legacy\n', '.env.local': 'SMTP_PASS=private-dev\n',
     '.env.development.local': 'DATABASE_URL=dev-db\n',
-    '.env.production.local': 'PRODUCTION_SETTING=yes\n', '.env.test': 'TEST_SETTING=yes\n',
+    '.env.production': 'PRODUCTION_SETTING=yes\n', '.env.test': 'TEST_SETTING=yes\n',
   });
   for (const mode of ['production', 'test']) {
     const env = { NODE_ENV: mode };
@@ -45,8 +45,14 @@ test('production and test never inherit generic or development secrets', t => {
     assert.equal(env.JWT_SECRET, undefined);
     assert.equal(env.SMTP_PASS, undefined);
     assert.equal(env.DATABASE_URL, undefined);
-    assert.equal(env[mode === 'production' ? 'PRODUCTION_SETTING' : 'TEST_SETTING'], 'yes');
+    assert.equal(env.PRODUCTION_SETTING, mode === 'production' ? 'yes' : undefined);
+    assert.equal(env.TEST_SETTING, undefined, 'tests use injected values, never private files');
   }
+});
+
+test('duplicate keys fail without exposing their private values', t => {
+  const root=fixture(t,{'.env.development':'JWT_SECRET=private-first\nJWT_SECRET=private-second\n'});
+  assert.throws(()=>loadEnvironment({root,env:{}}), error=>/duplicate setting JWT_SECRET/.test(error.message)&&!error.message.includes('private-first'));
 });
 
 test('rejects ambiguous environment names and conflicting file modes', t => {
@@ -83,6 +89,7 @@ test('validation errors never contain secret values or credential URLs', () => {
 
 test('loader locates backend independently of the current working directory', () => {
   assert.equal(path.basename(path.normalize(backendRoot).replace(/[\\/]$/, '')), 'backend');
+  assert.equal(path.resolve(backendRoot,'..'), repositoryRoot);
   const output = execFileSync(process.execPath, [path.join(backendRoot, 'scripts/env.mjs'), 'test', '--check'], {
     cwd: os.tmpdir(), env: { ...process.env, NODE_ENV: 'test' }, encoding: 'utf8',
   });

@@ -40,8 +40,7 @@ dist-ssr/
 # =========================
 .env
 .env.*
-!.env.example
-!**/.env.*.example
+!/.env.example
 
 # =========================
 # Logs
@@ -85,9 +84,18 @@ backend/build/
 /release.env
 /.local-compose-project
 /.artifacts/observability/
+/.artifacts/database-backups/
+/.artifacts/assistant-stage3/
+/.artifacts/assistant-knowledge/
 __pycache__/
 *.pyc
 
 
 
 
+
+# MaxMind GeoLite2 database (downloaded locally, not committed — 70 MB binary)
+backend/data/*.mmdb
+backend/data/*.mmdb.tmp
+/.artifacts/knowledge-updates/
+/.artifacts/environment-backups/
