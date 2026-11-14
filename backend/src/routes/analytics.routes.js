@@ -10,6 +10,8 @@ import {
   fetchAccountTopLinks,
   exportClicks,
   fetchPlatformStats,
+  fetchEngagement,
+  configureEngagement,
 } from "../controllers/analytics.controller.js";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
 
@@ -25,6 +27,8 @@ router.get("/account/top-links", fetchAccountTopLinks);
 router.get("/platform", fetchPlatformStats); // Additional verification in controller check
 
 router.get("/:urlId/overview", fetchOverview);
+router.get('/:urlId/engagement', fetchEngagement);
+router.put('/:urlId/tracking', configureEngagement);
 router.get("/:urlId/timeseries", fetchTimeseries);
 router.get("/:urlId/geo", requireFeature("geo_analytics"), fetchGeo);
 router.get('/:urlId/locations', requireFeature('geo_analytics'), fetchLocations);

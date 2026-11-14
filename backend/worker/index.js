@@ -3,6 +3,7 @@ import { observePrismaQuery } from '../src/telemetry/database.js';
 import { Worker, Queue } from "bullmq";
 import { resolveGeoLocation } from "../src/utils/location.js";
 import { UAParser } from "ua-parser-js";
+import { resolveBrowserIdentity } from '../src/utils/browserIdentity.js';
 import crypto from "crypto";
 import fs from 'node:fs';
 import os from 'node:os';
@@ -86,7 +87,7 @@ const processClickEvent = async (job) => {
   const uaParser = new UAParser(userAgent);
   const parsedUa = uaParser.getResult();
   const device = parsedUa.device || {};
-  const browser = parsedUa.browser || {};
+  const browser = resolveBrowserIdentity(parsedUa.browser, job.data.browserBrands);
   const os = parsedUa.os || {};
 
   let deviceType = device.type || "desktop";
@@ -246,7 +247,10 @@ const processClickEvent = async (job) => {
       timezone: geo.timezone || "Unknown",
       referrer: referrer || "Direct",
       referer_host: referrerHost,
-      is_qr_scan: isQrScan || false,
+      utm_source: job.data.utm?.utm_source || null,
+      utm_medium: job.data.utm?.utm_medium || null,
+      utm_campaign: job.data.utm?.utm_campaign || null,
+      is_qr_scan: isQrScan === true,
       is_unique: isUnique,
       is_bot: isBot,
       session_id: sessionId || null,

@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  Activity, ArrowLeft, ArrowUp, BarChart3, Download,
-  ExternalLink, Globe, Loader2, LockKeyhole, Monitor,
-  MousePointer2, QrCode, RefreshCw, Smartphone, Users, Wifi, WifiOff, Zap
+  ArrowLeft, Download, ExternalLink, Loader2, LockKeyhole, RefreshCw
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import API from "../services/urlApi";
@@ -13,10 +11,14 @@ import { createAnalyticsSocket } from '../services/analyticsSocket';
 import { loadLinkReport } from "../services/analyticsApi";
 import WorkspaceShell from "../layout/WorkspaceShell";
 import LocationExplorer from '../components/analytics/LocationExplorer';
+import EngagementReport from '../components/analytics/EngagementReport';
+import { activityPeak } from '../services/locationReport';
+import { countryName } from '../services/worldCountries';
+import { analyticsImageSections, downloadAnalyticsImage } from '../services/analyticsImage';
 import "./analytics.css";
 
 /* ─── colour palette ─────────────────────────────────── */
-const PALETTE = ['#2d9a5f','#6c63e0','#f59e42','#3b82f6','#ec4899','#10b981','#f43f5e','#8b5cf6'];
+const PALETTE = ['#39745a','#6b839b','#bb965f','#8d81a2','#6f9891','#ab7b72'];
 const fmt = v => Number(v || 0).toLocaleString();
 const pct = (v, t) => t ? (v / t * 100).toFixed(1) + '%' : '—';
 
@@ -37,17 +39,16 @@ function ChartTip({ active, payload, label }) {
 }
 
 /* ─── stat card ──────────────────────────────────────── */
-function StatCard({ label, value, note, icon: Icon, accent, trend }) {
+function StatCard({ label, value, note, accent, trend }) {
   return (
-    <article className="an-stat">
+    <article className="an-stat" style={{ '--ic': accent }}>
       <div className="an-stat-top">
         <span className="an-stat-label">{label}</span>
-        <span className="an-stat-icon" style={{ '--ic': accent }}><Icon size={16} /></span>
       </div>
       <strong className="an-stat-value">{value}</strong>
       <div className="an-stat-bottom">
-        {trend != null && trend > 0 && (
-          <span className="an-stat-trend"><ArrowUp size={11} />{trend}%</span>
+        {trend != null && (
+          <span className={`an-stat-trend${trend < 0 ? ' is-negative' : ''}`} title="Change versus the previous equal-length period">{trend > 0 ? '+' : ''}{trend}%</span>
         )}
         <small>{note}</small>
       </div>
@@ -56,6 +57,9 @@ function StatCard({ label, value, note, icon: Icon, accent, trend }) {
 }
 
 /* ─── donut pie ──────────────────────────────────────── */
+// Analytics stores ISO codes ('IN'); readers expect names ('India').
+const withCountryNames = (rows = []) => rows.map(row => ({ ...row, country: countryName(row.country) }));
+
 function DonutChart({ title, values = [], nameKey = 'name', locked, unavailable }) {
   const [hovered, setHovered] = useState(null);
   const data = [];
@@ -141,17 +145,17 @@ function DonutChart({ title, values = [], nameKey = 'name', locked, unavailable 
 }
 
 /* ─── ranked table ───────────────────────────────────── */
-function RankTable({ title, rows = [], nameKey = 'name', icon: Icon, locked, unavailable }) {
+function RankTable({ title, rows = [], nameKey = 'name', locked, unavailable }) {
   const total = rows.reduce((s, r) => s + Number(r.count || 0), 0);
   if (locked) return (
     <section className="an-card an-rank-card">
-      <div className="an-card-head"><Icon size={15} /><h3>{title}</h3></div>
+      <div className="an-card-head"><h3>{title}</h3></div>
       <div className="an-locked"><LockKeyhole size={20} /><p>Available on an eligible plan.</p><Link className="an-lock-btn" to="/pricing">Upgrade</Link></div>
     </section>
   );
   return (
     <section className="an-card an-rank-card">
-      <div className="an-card-head"><Icon size={15} /><h3>{title}</h3>{total > 0 && <span className="an-card-badge">{fmt(total)}</span>}</div>
+      <div className="an-card-head"><h3>{title}</h3>{total > 0 && <span className="an-card-badge">{fmt(total)}</span>}</div>
       {!rows.length || unavailable ? (
         <p className="an-unavail">{unavailable ? 'Report unavailable.' : 'No data in this period.'}</p>
       ) : (
@@ -185,23 +189,21 @@ function LiveFeed({ recentClicks = [], liveClicks = 0, status }) {
       <div className="an-card-head">
         <h3>Live feed</h3>
         <span className={`an-live-badge${isLive ? ' is-live' : ''}`}>
-          {isLive ? <><span className="an-live-dot" /><Wifi size={11} />Live</> : <><WifiOff size={11} />Polling</>}
+          {isLive ? 'Live' : 'Polling'}
         </span>
       </div>
       <div className="an-live-stat">
-        <Zap size={18} />
         <div>
           <strong>{fmt(liveClicks)}</strong>
           <span>clicks in last 15 min</span>
         </div>
       </div>
       {!recentClicks.length ? (
-        <div className="an-live-empty"><Activity size={20} /><p>Waiting for clicks…</p></div>
+        <div className="an-live-empty"><p>Waiting for clicks…</p></div>
       ) : (
         <ul className="an-live-list">
           {recentClicks.slice(0, 8).map((tick, i) => (
             <li key={`${tick.timestamp}-${i}`}>
-              <Globe size={12} />
               <div className="an-live-info">
                 <span>{tick.country || 'Unknown'}</span>
                 <small>{tick.device || 'Unknown device'}</small>
@@ -238,6 +240,10 @@ function LinkAnalytics({ urlId, token }) {
   const [error, setError] = useState('');
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [imageSection, setImageSection] = useState('full');
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageFeedback, setImageFeedback] = useState(null);
+  const imageLock = useRef(false), imageMenu = useRef(null), reportRoot = useRef(null);
   const [live, setLive] = useState('Connecting');
   const req = useRef(0), ab = useRef(null), refreshRef = useRef(null);
 
@@ -296,27 +302,42 @@ function LinkAnalytics({ urlId, token }) {
     } finally { setExporting(false); }
   };
 
+  const exportImage = async () => {
+    if (imageLock.current) return;
+    imageLock.current = true;
+    setImageBusy(true); setImageFeedback(null);
+    try {
+      await downloadAnalyticsImage(reportRoot.current, { section: imageSection, link: report?.info?.shortUrl, range, period: report?.overview?.period, id: urlId });
+      setImageFeedback({ message: 'PNG downloaded. Review its contents before sharing.', error: false });
+      if (imageMenu.current) imageMenu.current.open = false;
+    } catch (err) {
+      setImageFeedback({ message: err?.message || 'Unable to save the image. Please try again.', error: true });
+    } finally { imageLock.current = false; setImageBusy(false); }
+  };
+
   const visible = report?.range === range && report?.id === String(urlId);
   const ov = report?.overview || {};
   const info = report?.info;
   const exportAllowed = report?.subscription?.limits?.csv_export;
+  const peak = activityPeak(report?.series);
 
   const statCards = [
-    { label: 'Total clicks', value: fmt(ov.totalClicks), note: 'All recorded clicks', icon: MousePointer2, accent: '#2d9a5f' },
-    { label: 'Unique visitors', value: fmt(ov.uniqueClicks), note: 'Distinct non-bot visitors', icon: Users, accent: '#6c63e0' },
-    { label: 'Bot clicks', value: fmt(ov.botClicks), note: 'Automated traffic filtered', icon: Activity, accent: '#f59e42' },
-    { label: 'QR scans', value: fmt(ov.qrScans), note: 'Included in total clicks', icon: QrCode, accent: '#3b82f6' },
+    { label: 'Total clicks', value: fmt(ov.totalClicks), note: 'All recorded clicks', accent: '#39745a', trend: ov.growth?.total },
+    { label: 'Unique visitors', value: fmt(ov.uniqueClicks), note: 'Distinct non-bot identifiers', accent: '#6b839b', trend: ov.growth?.unique },
+    { label: 'Bot clicks', value: fmt(ov.botClicks), note: 'Flagged by bot heuristics', accent: '#bb965f' },
+    { label: 'QR scans', value: fmt(ov.qrScans), note: 'Included in total clicks', accent: '#6b839b' },
   ];
 
   return (
     <WorkspaceShell title="Link analytics" backTo={backTo} backLabel="Back to links">
+      <div className="an-depth-page" ref={reportRoot}>
 
       {/* ── Page heading ── */}
       <div className="ws-page-heading">
         <div>
-          <span className="ws-eyebrow">LINK ANALYTICS</span>
-          <h1>Behind every click.</h1>
-          <p>Deep engagement insights for this link, within your plan's retention window.</p>
+          <span className="ws-eyebrow">ANALYTICS / LINK REPORT</span>
+          <h1>Link performance</h1>
+          <p>Your traffic, audience and destination activity in one place.</p>
         </div>
         <div className="ws-heading-actions">
           <button type="button" className="ws-button ws-button-secondary ws-back-heading-btn" onClick={() => navigate(backTo)}>
@@ -324,7 +345,7 @@ function LinkAnalytics({ urlId, token }) {
           </button>
           <div className="an-range-group" role="group" aria-label="Time range">
             {[['24h', '24h'], ['7d', '7 days'], ['30d', '30 days']].map(([id, label]) => (
-              <button key={id} className={`an-range-btn${range === id ? ' is-active' : ''}`} onClick={() => setRange(id)}>{label}</button>
+              <button key={id} aria-pressed={range === id} className={`an-range-btn${range === id ? ' is-active' : ''}`} onClick={() => setRange(id)}>{label}</button>
             ))}
           </div>
           <button className="ws-icon-button" aria-label="Refresh" disabled={loading || refreshing} onClick={() => load(true)}>
@@ -335,27 +356,43 @@ function LinkAnalytics({ urlId, token }) {
             title={exportAllowed ? 'Download CSV' : 'CSV export requires an eligible plan'}>
             <Download size={15} />{exporting ? 'Exporting…' : 'Export CSV'}
           </button>
+          <details className="an-image-menu" ref={imageMenu} onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
+            <summary className="ws-button ws-button-secondary">Download image</summary>
+            <div className="an-image-options">
+              <strong>Save report as PNG</strong>
+              <label htmlFor="analytics-image-section">What to include</label>
+              <select id="analytics-image-section" value={imageSection} disabled={imageBusy} onChange={event => setImageSection(event.target.value)}>
+                {analyticsImageSections.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+              <p>Uses the current date range, filters and displayed rows. Generated on your device; no upload required.</p>
+              <button type="button" className="ws-button" disabled={!visible || loading || refreshing || imageBusy} onClick={exportImage}>
+                {imageBusy ? <Loader2 size={15} className="ws-spin" /> : <Download size={15} />}{imageBusy ? 'Creating image…' : 'Download PNG'}
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
       {error && <p role="alert" className="ws-notice ws-error">{error}<button onClick={() => load()}>Retry</button></p>}
       {exportError && <p role="alert" className="ws-notice ws-error">{exportError}</p>}
+      {imageFeedback && <p className={`ws-notice an-image-feedback${imageFeedback.error ? ' ws-error' : ''}`} role={imageFeedback.error ? 'alert' : 'status'}>{imageFeedback.message}</p>}
 
       {/* ── Link info banner ── */}
       {visible && info && (
         <div className="an-link-banner">
           <div className="an-link-banner-inner">
             <div className="an-link-urls">
+              <span className="an-link-caption">Selected short link</span>
               <a href={info.shortUrl} target="_blank" rel="noopener noreferrer" className="an-short-url">
                 {info.shortUrl}<ExternalLink size={13} />
               </a>
-              <span className="an-long-url" title={info.longUrl}>{info.longUrl}</span>
+              <span className="an-long-url" title={info.longUrl}>Destination · {info.longUrl}</span>
             </div>
             {ov.period && (
               <span className="an-period">
-                {new Date(ov.period.start).toLocaleDateString(undefined, { day:'numeric', month:'short' })}
+                {new Date(ov.period.start).toLocaleDateString(undefined, { day:'numeric', month:'short', timeZone:'UTC' })}
                 {' – '}
-                {new Date(ov.period.end).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' })}
+                {new Date(ov.period.end).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric', timeZone:'UTC' })}
                 <span className="an-period-note">UTC</span>
               </span>
             )}
@@ -370,12 +407,28 @@ function LinkAnalytics({ urlId, token }) {
 
       {visible && (<>
 
+        <nav className="an-section-nav" aria-label="Report sections">
+          <span>On this page</span>
+          <a href="#traffic-overview">Overview</a>
+          <a href="#audience-breakdown">Audience</a>
+          <a href="#destination-engagement">Engagement</a>
+          <a href="#location-report">Locations</a>
+        </nav>
+
         {report.issues.length > 0 && <p className="ws-notice" role="status">{report.issues.join(' ')} Available reports are still shown.</p>}
 
         {/* ── Stat cards ── */}
+        <div id="traffic-overview" data-report-section="overview">
         <div className="an-stats">
           {statCards.map(c => <StatCard key={c.label} {...c} />)}
         </div>
+        <div className="an-stats an-stats-secondary" aria-label="Traffic quality and timing">
+          <StatCard label="Likely human clicks" value={fmt(Math.max(0, Number(ov.totalClicks || 0) - Number(ov.botClicks || 0)))} note={`${pct(Math.max(0, Number(ov.totalClicks || 0) - Number(ov.botClicks || 0)), ov.totalClicks)} not flagged as bots`} accent="#39745a" />
+          <StatCard label="Repeat visitors" value={ov.repeatVisitors == null ? '—' : fmt(ov.repeatVisitors)} note="Non-bot IDs with 2+ clicks in period" accent="#6b839b" />
+          <StatCard label="QR click share" value={pct(ov.qrScans, ov.totalClicks)} note="QR-marked requests / all clicks" accent="#6b839b" />
+          <StatCard label={range === '24h' ? 'Busiest hour (UTC)' : 'Busiest day (UTC)'} value={peak?.label || '—'} note={report.issues.some(issue => issue.startsWith('Click activity')) ? 'Activity report unavailable' : peak ? `${fmt(peak.clicks)} clicks in this time bucket` : 'No recorded activity'} accent="#bb965f" />
+        </div>
+        <details className="an-metric-method"><summary>About visitor estimates and period comparisons</summary><p className="an-metric-note">Bot detection and visitor identity are estimates. Repeat visitors clicked more than once within this period; they are not verified people or website sessions. Growth appears only when a complete prior period and a nonzero baseline are available.</p></details>
 
         {/* ── Main chart + live feed ── */}
         <div className="an-main-grid">
@@ -383,36 +436,35 @@ function LinkAnalytics({ urlId, token }) {
             <div className="an-card-head">
               <h3>Click activity</h3>
               <div className="an-chart-legend-inline">
-                <span><span className="an-dot" style={{ background: '#2d9a5f' }} />Clicks</span>
-                <span><span className="an-dot" style={{ background: '#6c63e0' }} />Unique</span>
+                <span><span className="an-dot" style={{ background: '#39745a' }} />Clicks</span>
+                <span><span className="an-dot" style={{ background: '#6b839b' }} />Unique</span>
               </div>
-              <BarChart3 size={17} className="an-card-icon" />
             </div>
-            {report.series.some(p => p.clicks > 0) ? (
+            {report.issues.some(issue => issue.startsWith('Click activity')) ? <div className="ws-empty" role="status"><p>Click activity is unavailable. Refresh to retry.</p></div> : report.series.some(p => p.clicks > 0) ? (
               <div className="an-chart-wrap">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={report.series} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}>
+                  <AreaChart data={report.series} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="gClicks" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#2d9a5f" stopOpacity={0.25} />
-                        <stop offset="100%" stopColor="#2d9a5f" stopOpacity={0} />
+                        <stop offset="0%" stopColor="#39745a" stopOpacity={0.25} />
+                        <stop offset="100%" stopColor="#39745a" stopOpacity={0} />
                       </linearGradient>
                       <linearGradient id="gUnique" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#6c63e0" stopOpacity={0.18} />
-                        <stop offset="100%" stopColor="#6c63e0" stopOpacity={0} />
+                        <stop offset="0%" stopColor="#6b839b" stopOpacity={0.18} />
+                        <stop offset="100%" stopColor="#6b839b" stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid stroke="var(--ws-line)" strokeDasharray="4 4" vertical={false} />
                     <XAxis dataKey="label" stroke="var(--ws-muted)" fontSize={10} minTickGap={25} tickLine={false} axisLine={false} />
-                    <YAxis stroke="var(--ws-muted)" fontSize={10} allowDecimals={false} width={36} tickLine={false} axisLine={false} />
+                    <YAxis stroke="var(--ws-muted)" fontSize={10} allowDecimals={false} width={48} tickLine={false} axisLine={false} />
                     <Tooltip content={<ChartTip />} />
-                    <Area dataKey="clicks" name="Clicks" stroke="#2d9a5f" fill="url(#gClicks)" strokeWidth={2.5} dot={false} isAnimationActive={false} />
-                    <Area dataKey="unique" name="Unique" stroke="#6c63e0" fill="url(#gUnique)" strokeWidth={1.8} dot={false} isAnimationActive={false} />
+                    <Area dataKey="clicks" name="Clicks" stroke="#39745a" fill="url(#gClicks)" strokeWidth={2.5} dot={false} isAnimationActive={false} />
+                    <Area dataKey="unique" name="Unique" stroke="#6b839b" fill="url(#gUnique)" strokeWidth={1.8} dot={false} isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
             ) : (
-              <div className="ws-empty"><BarChart3 size={26} /><p>No recorded clicks in this period.</p></div>
+              <div className="ws-empty"><p>No recorded clicks in this period.</p></div>
             )}
           </section>
 
@@ -425,29 +477,31 @@ function LinkAnalytics({ urlId, token }) {
             <div className="an-card-head"><h3>Click distribution</h3><span className="an-card-sub">Clicks vs unique visitors per bucket</span></div>
             <div className="an-bar-wrap">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={report.series.slice(-20)} margin={{ top: 8, right: 12, left: -20, bottom: 0 }} barCategoryGap="30%">
+                <BarChart data={report.series.slice(-20)} margin={{ top: 8, right: 12, left: 0, bottom: 0 }} barCategoryGap="30%">
                   <CartesianGrid stroke="var(--ws-line)" strokeDasharray="4 4" vertical={false} />
                   <XAxis dataKey="label" stroke="var(--ws-muted)" fontSize={10} tickLine={false} axisLine={false} />
-                  <YAxis stroke="var(--ws-muted)" fontSize={10} allowDecimals={false} width={36} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--ws-muted)" fontSize={10} allowDecimals={false} width={48} tickLine={false} axisLine={false} />
                   <Tooltip content={<ChartTip />} />
-                  <Bar dataKey="clicks" name="Clicks" fill="#2d9a5f" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey="unique" name="Unique" fill="#6c63e0" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey="clicks" name="Clicks" fill="#39745a" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey="unique" name="Unique" fill="#6b839b" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </section>
         )}
 
+        </div>
+        <div data-report-section="audience">
         {/* ── Audience section heading ── */}
-        <div className="an-section-head">
-          <span className="ws-eyebrow">AUDIENCE BREAKDOWN</span>
-          <h2>Where your clicks come from.</h2>
-          <p>Explore geography, devices, and traffic sources for this link.</p>
+        <div className="an-section-head" id="audience-breakdown">
+          <span className="ws-eyebrow">AUDIENCE</span>
+          <h2>Understand your visitors</h2>
+          <p>Explore geography, devices, and traffic sources for this link. Browser labels use reported brands when available; privacy browsers may appear as Chrome or Safari. “Other” groups smaller categories.</p>
         </div>
 
         {/* ── Donut pie row 1: Countries · Devices · Browsers ── */}
         <div className="an-donut-row">
-          <DonutChart title="Countries" values={report.geo.countries} nameKey="country"
+          <DonutChart title="Countries" values={withCountryNames(report.geo.countries)} nameKey="country"
             locked={report.locked.Geography}
             unavailable={report.issues.some(i => i.startsWith('Geography'))} />
           <DonutChart title="Devices" values={report.devices.devices}
@@ -466,33 +520,37 @@ function LinkAnalytics({ urlId, token }) {
           <DonutChart title="Referrers" values={report.referrers.referrers} nameKey="host"
             locked={report.locked['Traffic sources']}
             unavailable={report.issues.some(i => i.startsWith('Traffic sources'))} />
-          <DonutChart title="UTM campaigns" values={report.referrers.sources} nameKey="source"
+          <DonutChart title="UTM sources" values={report.referrers.sources} nameKey="source"
             locked={report.locked['Traffic sources']}
             unavailable={report.issues.some(i => i.startsWith('Traffic sources'))} />
         </div>
 
         {/* ── Ranked tables row ── */}
         <div className="an-table-row">
-          <RankTable title="Top countries" rows={report.geo.countries} nameKey="country" icon={Globe}
+          <RankTable title="Top countries" rows={withCountryNames(report.geo.countries)} nameKey="country"
             locked={report.locked.Geography}
             unavailable={report.issues.some(i => i.startsWith('Geography'))} />
-          <RankTable title="Top devices" rows={report.devices.devices} icon={Smartphone}
+          <RankTable title="Top devices" rows={report.devices.devices}
             locked={report.locked.Devices}
             unavailable={report.issues.some(i => i.startsWith('Devices'))} />
-          <RankTable title="Top referrers" rows={report.referrers.referrers} nameKey="host" icon={Monitor}
+          <RankTable title="Top referrers" rows={report.referrers.referrers} nameKey="host"
             locked={report.locked['Traffic sources']}
             unavailable={report.issues.some(i => i.startsWith('Traffic sources'))} />
         </div>
 
+        </div>
+        <div id="destination-engagement" data-report-section="engagement"><EngagementReport key={`engagement-${urlId}-${range}`} urlId={urlId} range={range} refreshKey={ov.period?.end} /></div>
+
         {/* ── Location explorer ── */}
-        <LocationExplorer key={`${urlId}:${range}`} urlId={urlId} range={range}
-          locked={report.locked.Geography} refreshKey={ov.period?.end} />
+        <div id="location-report" data-report-section="locations"><LocationExplorer key={`${urlId}:${range}`} urlId={urlId} range={range}
+          locked={report.locked.Geography} refreshKey={ov.period?.end} /></div>
 
       </>)}
 
       <p className="ws-footnote" style={{ marginTop: 32 }}>
         Click data processes after the analytics worker handles redirects. Counts refresh every 30 seconds while active.
       </p>
+      </div>
     </WorkspaceShell>
   );
 }

@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {createServer} from 'vite';
+const require=createRequire(import.meta.url);
+const {chromium}=require('../../.artifacts/observability/location-qa/node_modules/playwright');
+const vite=await createServer({configFile:fileURLToPath(new URL('../vite.config.js',import.meta.url)),server:{host:'127.0.0.1',port:0,strictPort:false}});await vite.listen();
+const base=`http://127.0.0.1:${vite.httpServer.address().port}`,now=new Date().toISOString();
+const output=new URL('../../.artifacts/analytics-design/',import.meta.url);await fs.mkdir(output,{recursive:true});
+let browser;
+try{
+ browser=await chromium.launch({headless:true,channel:'chrome'});const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce',acceptDownloads:true});
+ await context.addInitScript(()=>localStorage.setItem('pburls_access_token','design-fixture-only'));
+ await context.route('**/socket.io/**',route=>route.abort());await context.route('https://*.basemaps.cartocdn.com/**',route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6pAAAAABJRU5ErkJggg==','base64')}));
+ const requests=[];
+ await context.route('**/api/**',route=>{
+  const url=new URL(route.request().url()),path=url.pathname;requests.push(url.pathname+url.search);let data;
+  if(path.endsWith('/auth/profile'))data={id:'qa-owner',name:'Design QA',role:'USER',email:'qa@example.invalid'};
+  else if(path.includes('/urls/id/'))data={id:'42',shortUrl:'https://pburls.online/r/summer-edit',longUrl:'https://example.com/collections/summer?utm_source=newsletter',shortCode:'summer-edit'};
+  else if(path.endsWith('/overview'))data={totalClicks:2846,uniqueClicks:1932,botClicks:84,qrScans:428,repeatVisitors:314,liveClicks:12,recentClicks:[{country:'IN',device:'smartphone',timestamp:now},{country:'US',device:'desktop',timestamp:now},{country:'GB',device:'smartphone',timestamp:now}],growth:{total:18.4,unique:12.6},period:{start:new Date(Date.now()-604800000).toISOString(),end:now}};
+  else if(path.endsWith('/timeseries'))data=[120,210,185,380,290,640,1021].map((clicks,i)=>({label:`Nov ${i+1}`,clicks,unique:Math.round(clicks*.68)}));
+  else if(path.endsWith('/geo'))data={countries:[{country:'IN',count:1370},{country:'US',count:810},{country:'GB',count:380},{country:'DE',count:186},{country:'Unknown',count:100}],cities:[]};
+  else if(path.endsWith('/devices'))data={devices:[{name:'smartphone',count:1820},{name:'desktop',count:854},{name:'tablet',count:172}],browsers:[{name:'Chrome',count:1620},{name:'Safari',count:830},{name:'Edge',count:246},{name:'Firefox',count:100},{name:'Brave',count:50}],platforms:[{name:'Android',count:1230},{name:'iOS',count:730},{name:'Windows',count:620},{name:'macOS',count:266}]};
+  else if(path.endsWith('/referrers'))data={referrers:[{host:'LinkedIn',count:1320},{host:'Direct',count:850},{host:'Google Search',count:676}],sources:[{source:'newsletter',count:1230},{source:'linkedin',count:786},{source:'poster',count:428}]};
+  else if(path.endsWith('/subscription'))data={limits:{csv_export:true}};
+  else if(path.endsWith('/engagement'))data={enabled:true,scriptUrl:`${base}/api/tracking/script.js`,sessions:328,pageViews:742,averageActiveSeconds:84.2,pagesPerSession:2.3,engagementRate:76.5,conversionRate:12.8,pages:[{page:'/collections/summer',views:328,average_active_ms:42600,average_scroll_depth:72},{page:'/pricing',views:248,average_active_ms:32800,average_scroll_depth:85},{page:'/signup',views:166,average_active_ms:18600,average_scroll_depth:61}],sections:[{label:'summer_collection',views:238,average_active_ms:23400},{label:'pricing',views:186,average_active_ms:18700}],goals:[{label:'signup',page_views:42},{label:'contact_sent',page_views:18}],campaigns:[{source:'newsletter',medium:'email',campaign:'summer_launch',clicks:1230},{source:'linkedin',medium:'social',campaign:'summer_launch',clicks:786},{source:'poster',medium:'qr',campaign:'in_store',clicks:428}]};
+  else if(path.endsWith('/locations'))data={rows:[{country:'IN',state:'KA',city:'Bengaluru',clicks:1370,uniqueVisitors:910,lastClick:now}],countries:[{country:'IN',clicks:1370},{country:'US',clicks:810},{country:'GB',clicks:380},{country:'DE',clicks:186}],totalRows:1,page:1,pageSize:25,totalClicks:2846,uniqueVisitors:1932,locatedClicks:2530,countryLocatedClicks:2746,qrScans:428,botClicks:84};
+  else if(path.endsWith('/export'))return route.fulfill({contentType:'text/csv',body:'clicked_at,browser\n2026-11-04,Chrome'});
+  else data=[];
+  return route.fulfill({json:{success:true,data}});
+ });
+ const page=await context.newPage();page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.goto(base+'/analytics/42');await page.getByRole('heading',{name:'Link performance',exact:true}).waitFor();await page.getByText('2,846',{exact:true}).first().waitFor();
+ await page.evaluate(()=>document.documentElement.classList.remove('dark'));await page.screenshot({path:fileURLToPath(new URL('overview-light.png',output))});
+ await page.getByRole('navigation',{name:'Report sections'}).getByRole('link',{name:'Audience',exact:true}).click();await page.screenshot({path:fileURLToPath(new URL('audience-light.png',output))});
+ await page.getByRole('navigation',{name:'Report sections'}).getByRole('link',{name:'Engagement',exact:true}).click();await page.screenshot({path:fileURLToPath(new URL('engagement-light.png',output))});
+ await page.getByText('Set up destination measurement',{exact:true}).click();await page.getByRole('button',{name:'Copy integration example'}).waitFor();
+ await page.getByRole('navigation',{name:'Report sections'}).getByRole('link',{name:'Overview',exact:true}).click();await page.getByRole('button',{name:'24h',exact:true}).click();await page.waitForTimeout(250);assert.ok(requests.some(url=>url.includes('/overview?range=24h')));
+ const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export CSV',exact:true}).click();assert.ok((await download).suggestedFilename().endsWith('.csv'));
+ async function exportPng(section) {
+  const menu=page.locator('.an-image-menu');
+  if(!await menu.evaluate(node=>node.open))await menu.locator('summary').click();
+  await page.getByLabel('What to include').selectOption(section);
+  const event=page.waitForEvent('download',{timeout:60000});
+  await page.getByRole('button',{name:'Download PNG',exact:true}).click();
+  const file=await event;assert.ok(file.suggestedFilename().includes(`-${section}-`));
+  const target=fileURLToPath(new URL(`export-${section}.png`,output));await file.saveAs(target);
+  const bytes=await fs.readFile(target);assert.equal(bytes.toString('ascii',1,4),'PNG');
+  const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
+  assert.ok(width>300&&height>200,`${section}: valid PNG dimensions`);
+  await page.getByText('PNG downloaded. Review its contents before sharing.',{exact:true}).waitFor();
+  assert.equal(await page.locator('.an-image-capture').count(),0,'Temporary capture removed');
+  return {width,height};
+ }
+ const full=await exportPng('full');const overview=await exportPng('overview');assert.ok(full.height>overview.height);
+ const menu=page.locator('.an-image-menu');await menu.locator('summary').click();await page.getByLabel('What to include').selectOption('overview');
+ await page.locator('[data-report-section="overview"]').evaluate(node=>node.style.height='80000px');
+ await page.getByRole('button',{name:'Download PNG',exact:true}).click();
+ await page.getByRole('alert').filter({hasText:'too large for one image'}).waitFor();
+ assert.equal(await page.locator('.an-image-capture').count(),0,'Failed capture is cleaned up');
+ await page.locator('[data-report-section="overview"]').evaluate(node=>node.style.removeProperty('height'));
+ await exportPng('audience');await exportPng('engagement');await exportPng('locations');
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.evaluate(()=>{document.documentElement.classList.add('dark');window.scrollTo(0,0);});await page.screenshot({path:fileURLToPath(new URL('overview-dark.png',output))});
+ await exportPng('overview');
+ for(const width of [1024,768,390]){await page.setViewportSize({width,height:900});await page.waitForTimeout(200);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`No horizontal page overflow at ${width}px`);}
+ await page.screenshot({path:fileURLToPath(new URL('overview-mobile.png',output))});
+ await exportPng('full');
+ await page.getByRole('navigation',{name:'Report sections'}).getByRole('link',{name:'Engagement',exact:true}).click();await page.screenshot({path:fileURLToPath(new URL('engagement-mobile.png',output))});
+ assert.equal(await page.locator('.an-stat').count(),8);assert.deepEqual(errors,[]);
+ console.log('PASS: populated reports, navigation, CSV, all five PNG options, full-image dimensions, failure cleanup/retry, light/dark exports and mobile full-report export. Screenshots use fixture data.');
+}finally{await browser?.close();await vite.close();}

@@ -3,6 +3,7 @@ import { config } from "../config/config.js";
 import prisma from "../config/prismaClient.js";
 import { getRedisClient } from "../config/redisClient.js";
 import { UAParser } from "ua-parser-js";
+import { resolveBrowserIdentity } from '../utils/browserIdentity.js';
 import { randomUUID } from "crypto";
 import { resolveGeoLocation } from "../utils/location.js";
 import { parseReferrer } from "../utils/referrerParser.js";
@@ -193,15 +194,19 @@ const worker = new Worker("analytics", wrapWorkerJob("analytics", async (job) =>
   const isBot = await detectBot({ userAgent, ip, urlId });
   const geo = await resolveGeoLocation(ip);
   const ua = new UAParser(userAgent || "").getResult();
+  const browser = resolveBrowserIdentity(ua.browser, job.data.browserBrands);
   const referrerData = parseReferrer(referrer, userAgent);
 
   const clickPayload = {
+    utm_source: job.data.utm?.utm_source || null,
+    utm_medium: job.data.utm?.utm_medium || null,
+    utm_campaign: job.data.utm?.utm_campaign || null,
     url_id: Number(urlId),
     visitor_id: randomUUID(),
     ip_address: ip || null,
     clicked_at: new Date(timestamp || Date.now()),
-    browser: normalize(ua.browser?.name),
-    browser_version: normalize(ua.browser?.version),
+    browser: normalize(browser.name),
+    browser_version: normalize(browser.version),
     operating_system: normalize(ua.os?.name),
     os_version: normalize(ua.os?.version),
     device_type: normalize(ua.device?.type),
@@ -213,19 +218,18 @@ const worker = new Worker("analytics", wrapWorkerJob("analytics", async (job) =>
     city: geo?.city ? normalize(geo.city) : null,
     latitude: geo?.ll?.[0] ?? null,
     longitude: geo?.ll?.[1] ?? null,
-    timezone: null,
+    timezone: geo?.timezone ?? null,
     referrer: referrerData.referrer || "Direct",
     referer_host: referrerData.referer_host || "Direct",
-    utm_source: referrerData.utm_source,
-    utm_medium: referrerData.utm_medium,
-    utm_campaign: referrerData.utm_campaign,
-    is_qr_scan: false,
+    is_qr_scan: job.data.isQrScan === true,
     is_unique: true,
     is_bot: Boolean(isBot),
     session_id: normalize(sessionId),
     language: null,
     screen_resolution: null,
     network_type: null,
+    redirect_status: Number.isInteger(job.data.redirectStatus) ? job.data.redirectStatus : null,
+    redirect_ms: Number.isInteger(job.data.redirectMs) ? job.data.redirectMs : null,
   };
 
   await prisma.$transaction(async (tx) => {

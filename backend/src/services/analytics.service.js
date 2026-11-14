@@ -29,21 +29,30 @@ export const getUrlOverview = async (urlId, range = "7d", cutoff = null) => {
   const id = BigInt(urlId);
   const [rows, liveClicks, recentClicks] = await Promise.all([
     prisma.$queryRaw`
+      WITH events AS (
+        SELECT visitor_id, clicked_at, is_bot, is_qr_scan FROM "Click"
+        WHERE url_id = ${id} AND clicked_at >= ${prevStart} AND clicked_at <= ${end}
+      )
       SELECT COUNT(*) FILTER (WHERE clicked_at >= ${start}) AS total,
         COUNT(DISTINCT visitor_id) FILTER (WHERE clicked_at >= ${start} AND NOT is_bot) AS unique,
         COUNT(*) FILTER (WHERE clicked_at >= ${start} AND is_bot) AS bot,
         COUNT(*) FILTER (WHERE clicked_at < ${start}) AS previous,
         COUNT(DISTINCT visitor_id) FILTER (WHERE clicked_at < ${start} AND NOT is_bot) AS previous_unique,
-        COUNT(*) FILTER (WHERE clicked_at >= ${start} AND is_qr_scan) AS scans
-      FROM "Click" WHERE url_id = ${id} AND clicked_at >= ${prevStart} AND clicked_at <= ${end}
+        COUNT(*) FILTER (WHERE clicked_at >= ${start} AND is_qr_scan) AS scans,
+        (SELECT COUNT(*) FROM (
+          SELECT visitor_id FROM events WHERE clicked_at >= ${start} AND NOT is_bot
+          GROUP BY visitor_id HAVING COUNT(*) > 1
+        ) repeaters) AS repeat_visitors
+      FROM events
     `,
     prisma.click.count({ where: { url_id: id, clicked_at: { gte: new Date(Math.max(end - 900000, cutoff ? new Date(cutoff).getTime() : 0)), lte: end } } }),
     prisma.click.findMany({ where: { url_id: id, clicked_at: { gte: start, lte: end } }, select: { country: true, device_type: true, clicked_at: true }, orderBy: { clicked_at: "desc" }, take: 10 }),
   ]);
   const row = rows[0] || {};
   const total = Number(row.total || 0), unique = Number(row.unique || 0);
+  const comparisonAvailable = prevStart.getTime() === start.getTime() - (end - start);
   const growth = (value, previous) => Number(previous) ? Math.round((value - Number(previous)) / Number(previous) * 1000) / 10 : null;
-  return { totalClicks: total, uniqueClicks: unique, botClicks: Number(row.bot || 0), qrScans: Number(row.scans || 0), liveClicks, recentClicks: recentClicks.map(click => ({ country: click.country || "Unknown", device: click.device_type || "Unknown", timestamp: click.clicked_at.toISOString() })), growth: { total: growth(total, row.previous || 0), unique: growth(unique, row.previous_unique || 0) }, period: { start: start.toISOString(), end: end.toISOString() } };
+  return { totalClicks: total, uniqueClicks: unique, botClicks: Number(row.bot || 0), qrScans: Number(row.scans || 0), repeatVisitors: Number(row.repeat_visitors || 0), comparisonAvailable, liveClicks, recentClicks: recentClicks.map(click => ({ country: click.country || "Unknown", device: click.device_type || "Unknown", timestamp: click.clicked_at.toISOString() })), growth: { total: comparisonAvailable ? growth(total, row.previous || 0) : null, unique: comparisonAvailable ? growth(unique, row.previous_unique || 0) : null }, period: { start: start.toISOString(), end: end.toISOString() } };
 };
 
 export const getUrlTimeseries = async (urlId, range = "7d", cutoff = null) => {
@@ -64,31 +73,26 @@ export const getUrlGeo = async (urlId, range = "7d", cutoff = null) => {
   const { start, end } = parseRange(range, cutoff);
   const urlBigIntId = BigInt(urlId);
 
-  const countries = await prisma.click.groupBy({
-    by: ["country"],
-    where: {
-      url_id: urlBigIntId,
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-    take: 10,
-  });
-
-  const cities = await prisma.click.groupBy({
-    by: ["city", "country"],
-    where: {
-      url_id: urlBigIntId,
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-    take: 10,
-  });
+  // An unresolved location is stored as NULL, '' or 'Unknown' depending on which
+  // code path wrote the click. Fold them into one 'Unknown' bucket so rankings and
+  // percentages are consistent (and match the location explorer).
+  const [countries, cities] = await Promise.all([
+    prisma.$queryRaw`
+      SELECT COALESCE(NULLIF(TRIM(country), ''), 'Unknown') AS country, COUNT(*) AS count
+      FROM "Click" WHERE url_id = ${urlBigIntId} AND clicked_at >= ${start} AND clicked_at <= ${end}
+      GROUP BY 1 ORDER BY 2 DESC, 1`,
+    // A "top cities" list has no use for an unresolved city, so those are left out.
+    prisma.$queryRaw`
+      SELECT city, country, COUNT(*) AS count FROM (
+        SELECT COALESCE(NULLIF(TRIM(city), ''), 'Unknown') AS city, COALESCE(NULLIF(TRIM(country), ''), 'Unknown') AS country
+        FROM "Click" WHERE url_id = ${urlBigIntId} AND clicked_at >= ${start} AND clicked_at <= ${end}
+      ) places WHERE city <> 'Unknown'
+      GROUP BY city, country ORDER BY 3 DESC, 1, 2 LIMIT 10`,
+  ]);
 
   return serialize({
-    countries: countries.map(c => ({ country: c.country, count: c._count.id })),
-    cities: cities.map(c => ({ city: c.city, country: c.country, count: c._count.id })),
+    countries: countries.map(c => ({ country: c.country, count: Number(c.count) })),
+    cities: cities.map(c => ({ city: c.city, country: c.country, count: Number(c.count) })),
   });
 };
 
@@ -115,7 +119,6 @@ export const getUrlDevices = async (urlId, range = "7d", cutoff = null) => {
     },
     _count: { id: true },
     orderBy: { _count: { id: "desc" } },
-    take: 8,
   });
 
   const platforms = await prisma.click.groupBy({
@@ -126,7 +129,6 @@ export const getUrlDevices = async (urlId, range = "7d", cutoff = null) => {
     },
     _count: { id: true },
     orderBy: { _count: { id: "desc" } },
-    take: 8,
   });
 
   return serialize({

@@ -14,9 +14,39 @@ import {
 import { getAnalyticsRetentionCutoff } from "../services/planLimitService.js";
 import { traceAnalytics } from "../telemetry/businessSpans.js";
 import { getLocationReport, locationQuery } from '../services/locationAnalytics.service.js';
+import pool from '../config/db.js';
+import { destinationOrigin, engagementReport } from '../services/engagement.service.js';
+import { invalidateCache } from '../services/cache.service.js';
+import { config } from '../config/config.js';
+import { basicSummary, linkTrackingState, siteResponse } from '../services/trackingSite.service.js';
 
 // Helper to verify that the URL belongs to the authenticated user (or user is ADMIN)
 const checkOwnership = (urlId, user) => assertUrlAccess(urlId, user, id => prisma.url.findUnique({ where: { id }, select: { id: true, user_id: true } }));
+
+export const fetchEngagement = async (req, res, next) => {
+  try {
+    await checkOwnership(req.params.urlId, req.user);
+    const cutoff = await getAnalyticsRetentionCutoff(req.user.id);
+    const base = config.baseUrl.replace(/\/$/, '');
+    const [state, basic, data] = await Promise.all([linkTrackingState(req.params.urlId), basicSummary(req.params.urlId, req.query.range, cutoff), engagementReport(req.params.urlId, req.query.range, cutoff)]);
+    const mode = state.link.tracking_disabled ? 'off' : state.link.engagement_enabled ? 'advanced' : 'basic';
+    res.json({ success: true, data: { ...data, enabled: state.link.engagement_enabled, mode, scriptUrl: `${base}/api/tracking/script.js`, basic,
+      tracking: { status: state.status, reason: state.reason, domain: state.domain, site: state.site ? siteResponse(state.site, base) : null } } });
+  } catch (error) { next(error); }
+};
+export const configureEngagement = async (req, res, next) => {
+  try {
+    await checkOwnership(req.params.urlId, req.user);
+    // mode: basic (default analytics only), advanced (adds destination measurement), off (no tracking at all).
+    const mode = req.body.mode ?? (typeof req.body.enabled === 'boolean' ? (req.body.enabled ? 'advanced' : 'basic') : undefined);
+    if (!['basic', 'advanced', 'off'].includes(mode)) throw new AppError('Choose basic, advanced or off tracking', 400);
+    const row = (await pool.query('SELECT long_url,short_code FROM "Url" WHERE id=$1', [req.params.urlId])).rows[0];
+    if (mode === 'advanced') destinationOrigin(row.long_url);
+    await pool.query('UPDATE "Url" SET engagement_enabled=$1, tracking_disabled=$2 WHERE id=$3', [mode === 'advanced', mode === 'off', req.params.urlId]);
+    await invalidateCache(row.short_code);
+    res.json({ success: true, data: { mode, enabled: mode === 'advanced' } });
+  } catch (error) { next(error); }
+};
 
 export const fetchLocations = async (req, res, next) => {
   try {

@@ -19,6 +19,10 @@ import { getRedisClient } from "../config/redisClient.js";
 import { getActiveSubscription } from "../services/planLimitService.js";
 import { PlanLimitError } from "../utils/AppError.js";
 import { traceRedirect } from "../telemetry/businessSpans.js";
+import { assertRedirectDomain } from '../services/customDomain.service.js';
+import { campaignTags, campaignDestination, isQrRequest, redirectTrackingTags } from '../utils/campaign.js';
+import { issueEngagementToken } from '../services/engagement.service.js';
+import { browserBrandHeader } from '../utils/browserIdentity.js';
 
 export const createShortUrl = async (req, res, next) => {
   try {
@@ -35,6 +39,7 @@ export const createShortUrl = async (req, res, next) => {
 };
 
 export const redirectUrl = async (req, res, next) => {
+  const redirectStartedAt = process.hrtime.bigint();
   try {
     const { shortCode } = req.params;
     const urlData = await traceRedirect(
@@ -52,6 +57,7 @@ export const redirectUrl = async (req, res, next) => {
     );
 
     const { id: urlId, longUrl, passwordHash } = urlData;
+    await assertRedirectDomain(prisma, req.hostname, urlData.customDomainId, new URL(config.baseUrl).hostname);
 
 
     if (passwordHash) {
@@ -61,7 +67,10 @@ export const redirectUrl = async (req, res, next) => {
         isMatch = await bcrypt.compare(providedPassword, passwordHash);
       }
       if (!isMatch) {
-        return res.redirect(`${config.clientUrl}/p/${shortCode}${providedPassword ? "?error=true" : ""}`);
+        const prompt = new URL(`${config.clientUrl}/p/${shortCode}`);
+        for (const [key,value] of Object.entries(redirectTrackingTags(req.query))) prompt.searchParams.set(key,value);
+        if (providedPassword) prompt.searchParams.set('error','true');
+        return res.redirect(prompt.toString());
       }
     }
 
@@ -71,9 +80,11 @@ export const redirectUrl = async (req, res, next) => {
     const userAgent = req.headers["user-agent"] || "";
     const referrer = req.headers["referer"] || "";
     const sessionId = req.cookies?.session_id || "";
-    const isQrScan = req.query.qr === "true" || req.query.qr === "1" || req.query.src === "qr";
+    const isQrScan = isQrRequest(req.query);
+    const utm = campaignTags({ ...Object.fromEntries(new URL(longUrl).searchParams), ...req.query });
 
-    if (urlId) {
+    // Basic analytics run for every link unless the owner switched tracking off.
+    if (urlId && !urlData.trackingDisabled) {
       const existingVisitorId = req.cookies?.visitor_id;
       const visitorId = existingVisitorId || randomUUID();
 
@@ -90,17 +101,36 @@ export const redirectUrl = async (req, res, next) => {
         urlId: urlId.toString(),
         ip,
         userAgent,
+        browserBrands: browserBrandHeader(req.headers['sec-ch-ua']),
         referrer,
         sessionId,
         visitorId,
         isQrScan,
         timestamp: new Date().toISOString(),
+        utm,
+        redirectStatus: 302,
+        redirectMs: Math.min(600000, Math.round(Number(process.hrtime.bigint() - redirectStartedAt) / 1e6)),
       }).catch((err) => {
         console.error("Failed to enqueue click job:", err.message);
       });
     }
 
-    res.redirect(302, longUrl);
+    let destination = campaignDestination(longUrl, utm);
+    // Destination measurement is advanced, opt-in, and only for a website the owner has connected.
+    if (urlData.trackingEnabled && !urlData.trackingDisabled) {
+      try {
+        const { siteForLink, trackingStatus } = await import('../services/trackingSite.service.js');
+        const site = await siteForLink(urlId, longUrl).catch((error) => { console.error('Connected-site lookup failed:', error.message); return undefined; });
+        if (site === undefined || !trackingStatus({ advanced: true, site }).trackingAllowed) throw Object.assign(new Error('Website not connected'), { statusCode: 400 });
+        const target = new URL(destination);
+        target.searchParams.set('_pbv', issueEngagementToken(urlId, destination));
+        destination = target.toString();
+      } catch (error) {
+        // Destination edits must not break ordinary redirects to non-trackable sites.
+        if (error.statusCode !== 400) throw error;
+      }
+    }
+    res.redirect(302, destination);
   } catch (error) {
     next(error);
   }
