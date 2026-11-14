@@ -29,10 +29,41 @@ model Url {
   password_hash          String?
   custom_domain_id       BigInt?
   customDomain           CustomDomain?     @relation(fields: [custom_domain_id], references: [id])
+  engagement_enabled     Boolean           @default(false)
+  tracking_disabled      Boolean           @default(false)
+  engagement_views       EngagementView[]
+  assistantOperations    AssistantOperation[]
 
   @@index([short_code], map: "idx_urls_short_code")
   @@index([user_id])
   @@index([custom_domain_id])
+}
+
+model EngagementView {
+  id             String   @id
+  url_id         BigInt
+  url            Url      @relation(fields: [url_id], references: [id], onDelete: Cascade)
+  session_id     String
+  origin         String
+  page           String
+  sequence       Int      @default(0)
+  active_ms      Int      @default(0)
+  scroll_depth   Int      @default(0)
+  sections       Json     @default("[]")
+  section_times  Json     @default("{}")
+  goals          Json     @default("[]")
+  load_ms        Int?
+  error_count    Int      @default(0)
+  rage_clicks    Int      @default(0)
+  dead_clicks    Int      @default(0)
+  issues         Json     @default("[]")
+  site_id        BigInt?
+  site           ConnectedSite? @relation(fields: [site_id], references: [id], onDelete: SetNull)
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  @@index([url_id, created_at])
+  @@index([session_id])
 }
 
 model Click {
@@ -67,6 +98,8 @@ model Click {
   language          String?
   screen_resolution String?
   network_type      String?
+  redirect_status   Int?
+  redirect_ms       Int?
   url               Url      @relation(fields: [url_id], references: [id], onDelete: Cascade)
 
   @@index([url_id])
@@ -103,6 +136,7 @@ model User {
   apiKeys            ApiKey[]
   webhooks           Webhook[]
   customDomains      CustomDomain[]
+  connectedSites     ConnectedSite[]
   adminActions       AdminAuditLog[]
   payments           Payment[]
   couponRedemptions  CouponRedemption[]
@@ -110,6 +144,87 @@ model User {
   billingProfile BillingProfile?
   billingCheckouts BillingCheckout[]
   billingRefunds BillingRefund[]
+  assistantOperations AssistantOperation[]
+  assistantThreads AssistantThread[]
+}
+
+model AssistantOperation {
+  id String @id @db.Uuid
+  user_id String
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  operation_key String @db.Uuid
+  binding String
+  tool String
+  arguments_hash String
+  target_id BigInt?
+  target Url? @relation(fields: [target_id], references: [id], onDelete: SetNull)
+  target_state String?
+  confirmation_hash String?
+  expires_at DateTime? @db.Timestamptz
+  status String
+  cache_code String?
+  cache_cleared Boolean @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz
+  completed_at DateTime? @db.Timestamptz
+  @@unique([user_id, operation_key])
+  @@index([cache_cleared, status, expires_at], map: "assistant_operation_recovery")
+}
+
+model AssistantUsageDay {
+  key String @id
+  tokens BigInt @default(0)
+  cost_micros BigInt @default(0)
+}
+
+model AssistantUsageCall {
+  id String @id @db.Uuid
+  request_id String @db.Uuid
+  actor_hash String
+  kind String
+  model String
+  pricing_hash String
+  input_rate BigInt
+  output_rate BigInt
+  global_bucket String
+  actor_bucket String
+  reserved_tokens BigInt
+  reserved_cost BigInt
+  input_tokens BigInt?
+  output_tokens BigInt?
+  thinking_tokens BigInt?
+  actual_tokens BigInt?
+  actual_cost BigInt?
+  status String
+  dispatched Boolean @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz
+  finished_at DateTime? @db.Timestamptz
+  @@index([request_id, actor_hash], map: "assistant_usage_request")
+}
+
+// Saved assistant conversations (raw SQL in src/assistant/conversation/threadStore.js).
+model AssistantThread {
+  id            String             @id @db.Uuid
+  user_id       String
+  title         String
+  message_count Int                @default(0)
+  created_at    DateTime           @default(now()) @db.Timestamptz
+  updated_at    DateTime           @default(now()) @db.Timestamptz
+  expires_at    DateTime           @db.Timestamptz
+  user          User               @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  messages      AssistantMessage[]
+  @@index([user_id, updated_at(sort: Desc)], map: "assistant_thread_user_recent")
+  @@index([expires_at], map: "assistant_thread_expiry")
+}
+
+model AssistantMessage {
+  id         BigInt          @id @default(autoincrement())
+  thread_id  String          @db.Uuid
+  role       String
+  content    String
+  meta       Json            @default("{}")
+  created_at DateTime        @default(now()) @db.Timestamptz
+  thread     AssistantThread @relation(fields: [thread_id], references: [id], onDelete: Cascade)
+  @@index([thread_id, id], map: "assistant_message_thread")
 }
 
 model BillingProfile {
@@ -158,6 +273,7 @@ model BillingRefund {
   reason          String
   note            String @default("")
   failure_reason  String?
+  processed_at    DateTime?
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 
@@ -396,12 +512,33 @@ model Webhook {
   @@index([user_id])
 }
 
+model ConnectedSite {
+  id                 BigInt   @id @default(autoincrement())
+  user_id            String
+  user               User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  domain             String
+  site_key           String   @unique
+  verification_token String
+  verified           Boolean  @default(false)
+  verified_at        DateTime?
+  install_method     String   @default("snippet")
+  last_seen_at       DateTime?
+  created_at         DateTime @default(now())
+  engagement_views   EngagementView[]
+
+  @@unique([user_id, domain])
+}
+
 model CustomDomain {
   id                 BigInt   @id @default(autoincrement())
   user_id            String
   user               User     @relation(fields: [user_id], references: [id])
   domain             String   @unique
   verified           Boolean  @default(false)
+  verification_method String?
+  tls_ready          Boolean  @default(false)
+  tls_checked_at     DateTime?
+  tls_error          String?
   verification_token String?
   created_at         DateTime @default(now())
   urls               Url[]
