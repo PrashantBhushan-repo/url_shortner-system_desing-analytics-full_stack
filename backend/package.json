@@ -21,8 +21,11 @@
     "seed:admin": "node prisma/seedAdmin.js",
     "mcp": "node bin/pburls-mcp.js",
     "test:demo": "node --test test/demoAccess.test.mjs",
-    "test:workspace": "node --experimental-test-module-mocks --test test/linkSafety.test.mjs test/urlService.test.mjs test/workspacePostgres.test.mjs test/location.test.mjs",
+    "test:workspace": "node --experimental-test-module-mocks --test test/linkSafety.test.mjs test/urlService.test.mjs test/workspacePostgres.test.mjs test/location.test.mjs test/customDomains.test.mjs test/domainController.test.mjs test/customDomainSync.test.mjs test/engagement.test.mjs test/browserIdentity.test.mjs test/qrTracking.test.mjs test/adminLinks.test.mjs test/financeReports.test.mjs test/adminFinance.test.mjs test/adminOperations.test.mjs test/adminObservability.test.mjs",
     "test:auth": "node --experimental-test-module-mocks --test test/authFlows.test.mjs",
+    "test:assistant": "node --experimental-test-module-mocks --test test/assistantGateway.test.mjs test/assistantRedis.test.mjs test/assistantRouting.test.mjs test/assistantKnowledge.test.mjs test/assistantRetrieval.test.mjs test/assistantKnowledgePostgres.test.mjs test/assistantToolsPostgres.test.mjs test/assistantToolCache.test.mjs test/assistantToolHandler.test.mjs test/assistantGeneration.test.mjs test/assistantConversation.test.mjs test/assistantGenerationPostgres.test.mjs test/assistantFastPath.test.mjs test/assistantDynamic.test.mjs test/assistantAutoSync.test.mjs test/assistantHistory.test.mjs test/assistantThreadsPostgres.test.mjs test/assistantCircuitBreaker.test.mjs",
+    "knowledge:check": "node scripts/check-assistant-knowledge.mjs",
+    "knowledge": "node scripts/assistant-knowledge.mjs",
     "test:billing": "node --experimental-test-module-mocks --test test/billing.test.mjs test/billingGateway.test.mjs test/billingPostgres.test.mjs test/billingRecovery.test.mjs",
     "start:prod": "node scripts/env.mjs production -- server.js",
     "worker:prod": "node scripts/env.mjs production -- worker/index.js",
@@ -30,7 +33,9 @@
     "test:env": "node --test test/environment.test.mjs",
     "db:generate": "node scripts/env.mjs -- node_modules/prisma/build/index.js generate",
     "db:migrate:prod": "node scripts/env.mjs production -- node_modules/prisma/build/index.js migrate deploy",
-    "test:observability": "node --test test/observability.test.mjs"
+    "test:observability": "node --test test/observability.test.mjs",
+    "geodb:download": "node scripts/download-geodb.mjs",
+    "geodb:check": "node scripts/check-geodb.mjs"
   },
   "bin": {
     "pburls-mcp": "./bin/pburls-mcp.js"
@@ -40,6 +45,7 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@maxmind/geoip2-node": "^7.1.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/api-logs": "0.222.0",

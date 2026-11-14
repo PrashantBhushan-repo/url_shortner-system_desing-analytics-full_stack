@@ -30,6 +30,7 @@ const startServer = async () => {
   }
 
   const { default: app } = await import("./src/app.js");
+  const { closeAssistantGateway } = await import('./src/assistant/index.js');
 
   const server = app.listen(config.port, () => {
     console.log(`Server running on port ${config.port}`);
@@ -60,6 +61,7 @@ const startServer = async () => {
     if (workerProcess) workerProcess.kill("SIGTERM");
     io.close();
     server.close(async () => {
+      closeAssistantGateway();
       await closeRedisConnection();
       await shutdownTelemetry();
       process.exit(0);

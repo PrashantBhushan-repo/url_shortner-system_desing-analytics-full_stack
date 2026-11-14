@@ -16,6 +16,9 @@ import subscriptionRoutes from "./routes/subscription.routes.js";
 import paymentsRoutes from "./routes/payments.routes.js";
 import mcpRoutes from "./routes/mcp.routes.js";
 import assistantRoutes from "./routes/assistant.routes.js";
+import { assistantGateway } from './assistant/index.js';
+import trackingRoutes from './routes/tracking.routes.js';
+import sitesRoutes from './routes/sites.routes.js';
 import { handleWebhook as handleRazorpayWebhook } from "./controllers/payments.controller.js";
 import { listPlansPublic } from "./controllers/subscription.controller.js";
 
@@ -43,6 +46,9 @@ app.use(
     crossOriginResourcePolicy: { policy: "cross-origin" },
   }),
 );
+// Origin-bound signed tokens protect this cookieless cross-origin collector.
+app.use('/api/tracking', trackingRoutes);
+app.use('/api/sites', sitesRoutes);
 app.use(
   cors({
     origin: config.clientUrl,
@@ -52,6 +58,8 @@ app.use(
   }),
 );
 app.post("/api/payments/webhook", express.raw({ type: "application/json" }), handleRazorpayWebhook);
+// Own parser/size limit must run before the application's general JSON parser.
+app.use('/api/assistant/v2', assistantGateway);
 app.use(express.json());
 app.use(cookieParser());
 app.use((req, res, next) => {

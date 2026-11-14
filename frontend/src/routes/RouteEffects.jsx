@@ -9,6 +9,19 @@ export default function RouteEffects() {
   const previousPath = useRef(null);
   useEffect(() => { document.title = routeTitle(pathname, search); }, [pathname, search]);
   useEffect(() => {
+    if (!/^\/(settings|profile)(\/|$)/.test(pathname)) return;
+    // Account controls are private application screens, not public search landing pages.
+    const previous = [];
+    for (const [name, content] of Object.entries({ robots: 'noindex, nofollow', description: 'Manage your PBUrls account, security, workspace and developer integrations. Sign in to access your settings.' })) {
+      const existing = document.head.querySelector(`meta[name="${name}"]`);
+      const element = existing || document.createElement('meta');
+      previous.push({ element, existing: Boolean(existing), content: element.getAttribute('content') });
+      element.setAttribute('name', name);element.setAttribute('content', content);
+      if (!existing) document.head.appendChild(element);
+    }
+    return () => { for (const item of previous) { if (!item.existing) item.element.remove();else if (item.content === null) item.element.removeAttribute('content');else item.element.setAttribute('content', item.content); } };
+  }, [pathname]);
+  useEffect(() => {
     const hadPreviousPage = previousPath.current !== null;
     const changedPage = previousPath.current !== pathname;
     previousPath.current = pathname;

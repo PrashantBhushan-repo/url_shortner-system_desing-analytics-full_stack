@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, CreditCard, ExternalLink, Home, LayoutDashboard, Link2, LogOut, Menu, Moon, Settings, ShieldCheck, Sun, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import AccountAvatar from '../components/AccountAvatar';
 import './site.css';
 
 export default function SiteHeader({ workspace = false }) {
@@ -65,7 +66,7 @@ export default function SiteHeader({ workspace = false }) {
               title={user?.name || 'Your account'}
               onClick={() => setUserMenuOpen(v => !v)}
             >
-              {user?.name?.slice(0, 1).toUpperCase() || 'P'}
+              <AccountAvatar user={user} />
             </button>
             {userMenuOpen && (
               <div className="site-user-dropdown" role="menu">

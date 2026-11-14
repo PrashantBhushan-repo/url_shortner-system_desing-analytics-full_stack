@@ -25,8 +25,10 @@ const AiAssistantWidget = lazy(() => import('../components/ai/AiAssistantWidget'
 function FloatingTools() {
   const { user } = useAuth();
   const { pathname } = useLocation();
-  if (!['/', '/pricing', '/help'].includes(pathname)) return null;
-  return <Suspense fallback={null}><div className={pathname === '/' ? 'lp-home-assistant' : undefined}><AiAssistantWidget key={user?.id || 'guest'} /></div></Suspense>;
+  const legacyAllowed = ['/', '/pricing', '/help'].includes(pathname);
+  const workspacePage = /^\/(?:dashboard|analytics|settings|billing)(?:\/|$)/.test(pathname);
+  if (!legacyAllowed && !workspacePage) return null;
+  return <Suspense fallback={null}><div className={pathname === '/' ? 'lp-home-assistant' : undefined}><AiAssistantWidget key={user?.id || 'guest'} legacyAllowed={legacyAllowed} /></div></Suspense>;
 }
 
 function SettingsRedirect({ fallback = 'profile' }) {
