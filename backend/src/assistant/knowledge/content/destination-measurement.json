@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "destination-measurement",
+  "title": "Basic and advanced link tracking, and connecting a website",
+  "summary": "Every short link gets basic analytics automatically, with nothing to install. Advanced analytics (time on page, scroll, visitor problems, goals) needs a website you control: connect it once by proving ownership with a DNS record and installing the tracker, and every link to that website is covered.",
+  "topics": [
+    "analytics",
+    "integrations"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 4,
+  "reviewedAt": "2026-11-15",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/services/engagement.service.js",
+      "anchor": "issueEngagementToken"
+    },
+    {
+      "path": "backend/src/services/trackingSite.service.js",
+      "anchor": "trackingStatus"
+    },
+    {
+      "path": "backend/src/tracking/client.js",
+      "anchor": "globalPrivacyControl"
+    },
+    {
+      "path": "frontend/src/components/analytics/EngagementReport.jsx",
+      "anchor": "consent"
+    }
+  ],
+  "sections": [
+    {
+      "id": "requirements",
+      "text": "Basic analytics start automatically for every short link and work with any destination: clicks, time, referrer, device, browser, approximate location, campaign tags and redirect result and speed. Advanced analytics are optional and need a website you control. Connect the website once in the Analytics page of a link: add the DNS TXT record shown to prove ownership, then install the tracker (script tag, WordPress plugin or Google Tag Manager tag) and start it only after analytics consent. Every link to the same website then reuses that connection."
+    },
+    {
+      "id": "signals",
+      "text": "The tracker uses a short-lived attribution token and session storage after consent. It honors Do Not Track and Global Privacy Control. Active time counts focused, visible activity rather than all elapsed time with an idle tab. A website receives measurements only if its owner verified it, and one customer's data is never shared with another."
+    },
+    {
+      "id": "reports",
+      "text": "The report includes tracked sessions, page views, active time, scroll depth, tagged sections and client-reported goals. Attribution expires after 30 minutes. Tag only non-personal sections and goals; never collect form contents or sensitive paths."
+    },
+    {
+      "id": "problems",
+      "text": "The Problems visitors faced report shows quick exits (one page, under 10 seconds), exit pages, average page load time, JavaScript errors, failed images or scripts, rage clicks (3 or more fast clicks on one spot) and dead clicks (a button or link click that changes nothing within a second), with plain-language findings ranked by severity. Error messages are scrubbed of emails, URLs and long numbers. Add data-pb-label to important buttons to give them readable names. Example.com and www.example.com count as the same destination."
+    },
+    {
+      "id": "limits",
+      "text": "These measurements cover participating, consenting attributed visits on a connected website, not all destination traffic. A client-reported goal is not a verified purchase. Without a verified connection and the installed tracker, nothing on the destination can be measured, and PBUrls does not use a proxy to work around this. Each link shows one status: Basic analytics active, Advanced analytics active, Website connection required, or Tracking disabled."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Measure time on a destination you control:\n1. Open the link Analytics and choose Advanced tracking.\n2. Select Connect for the destination website and add the DNS TXT record shown, then select Verify ownership.\n3. Install the tracker with the script tag, the WordPress plugin or a Google Tag Manager tag, started only after analytics consent.\n4. Open the tracked short URL, use the destination pages, then check the report. Other links to the same website need no further setup.\nChoose Off to stop all tracking for a link. Ordinary redirects cannot measure page time on a website without this installation."
+    }
+  ]
+}

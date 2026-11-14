@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "create-links",
+  "title": "Create a short link",
+  "summary": "Sign in, open Links, paste an HTTP or HTTPS destination and create the link. Copy the returned short URL to share it. Optional alias, expiry, password and custom domain settings depend on plan access.",
+  "topics": [
+    "links"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/dashboard"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/routes/url.routes.js",
+      "anchor": "validateCreateUrl"
+    },
+    {
+      "path": "backend/src/utils/generateShortCode.js",
+      "anchor": "BASE62_ALPHABET"
+    },
+    {
+      "path": "backend/src/services/url.service.js",
+      "anchor": "shortenUrl"
+    }
+  ],
+  "sections": [
+    {
+      "id": "steps",
+      "text": "Sign in, open Links, paste an HTTP or HTTPS destination and create the link. Copy the returned short URL to share it. Optional alias, expiry, password and custom domain settings depend on plan access."
+    },
+    {
+      "id": "codes",
+      "text": "Automatic codes use random characters from a Base62 alphabet: digits, uppercase and lowercase letters. A database uniqueness constraint and bounded retries handle collisions. This is not encryption or a sequential database ID."
+    },
+    {
+      "id": "validation",
+      "text": "Keep the short code case unchanged. An already-used alias cannot be allocated to another link. An expired or inactive link will not redirect normally."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Create your first short link:\n1. Sign in and open Links.\n2. Open the create-link form and paste the complete http:// or https:// destination.\n3. If needed, choose an available alias, expiry, password or ready custom domain supported by your plan.\n4. Submit the form and copy the returned short URL.\n5. Open it in another tab to check that it reaches the intended page. Keep its code letter case unchanged."
+    }
+  ]
+}

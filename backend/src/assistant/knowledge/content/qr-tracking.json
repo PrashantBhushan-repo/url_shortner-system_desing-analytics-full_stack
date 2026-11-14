@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "qr-tracking",
+  "title": "QR codes and scan counts",
+  "summary": "Open a link and its QR customizer, choose a readable design, download the image and test it with a phone before printing. QR availability depends on the current plan.",
+  "topics": [
+    "links",
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/dashboard"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/components/url/QRCustomizer.jsx",
+      "anchor": "trackedQrUrl"
+    },
+    {
+      "path": "backend/src/controllers/url.controller.js",
+      "anchor": "isQrRequest"
+    }
+  ],
+  "sections": [
+    {
+      "id": "use",
+      "text": "Open a link and its QR customizer, choose a readable design, download the image and test it with a phone before printing. QR availability depends on the current plan."
+    },
+    {
+      "id": "counting",
+      "text": "PBUrls-generated tracked QR destinations carry a QR marker. The resulting redirect is counted as QR traffic. An old or externally generated QR without the marker can appear as an ordinary click."
+    },
+    {
+      "id": "limits",
+      "text": "The marker measures marked redirect requests, not proof that a physical camera scanned a printed image. Someone can open or copy the marked URL directly."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Create and test a tracked QR code:\n1. Create a short link or find one in Links.\n2. Open its QR customizer.\n3. Choose a readable design and download the QR image.\n4. Scan that image with a phone and open the destination.\n5. Open the same link in Analytics and allow time for the worker to process the QR-marked redirect. A QR count measures marked visits, not proof of a physical camera scan."
+    }
+  ]
+}

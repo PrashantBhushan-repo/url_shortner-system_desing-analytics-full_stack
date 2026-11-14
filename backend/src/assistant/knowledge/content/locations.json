@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "locations",
+  "title": "Location accuracy and missing cities",
+  "summary": "Location is estimated from the public IP address using the available geolocation database. Country and city are approximate network locations, not GPS coordinates or a street address.",
+  "topics": [
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/utils/location.js",
+      "anchor": "lookup"
+    },
+    {
+      "path": "backend/worker/index.js",
+      "anchor": "geo"
+    },
+    {
+      "path": "backend/src/routes/analytics.routes.js",
+      "anchor": "geo_analytics"
+    }
+  ],
+  "sections": [
+    {
+      "id": "method",
+      "text": "Location is estimated from the public IP address using the available geolocation database. Country and city are approximate network locations, not GPS coordinates or a street address."
+    },
+    {
+      "id": "limits",
+      "text": "VPNs, proxies, mobile carriers and shared networks can show a different city or an unknown city. Localhost and private IP addresses do not identify a public location. Updating the database helps future lookups; it does not rewrite historical clicks."
+    },
+    {
+      "id": "check",
+      "text": "Test from a real public connection, compare country as well as city, and allow worker processing. Missing plan access is different from an unknown IP location. Exact physical tracking cannot be promised."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Check location analytics:\n1. Open the short link from a real public internet connection.\n2. Allow the worker to process the visit.\n3. Open that link in Analytics and inspect the available location report.\n4. Compare country and city, keeping the range unchanged. A VPN, carrier or proxy can change the estimated city; localhost/private addresses cannot supply a real public location. This is IP estimation, not GPS."
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "redirect-help",
+  "title": "How redirects work and why they fail",
+  "summary": "A visitor opens the short link. The backend resolves its code through cache or database, checks its state and domain, and returns an HTTP redirect. Click processing runs asynchronously, so a successful redirect does not guarantee an immediate analytics update.",
+  "topics": [
+    "links",
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/controllers/url.controller.js",
+      "anchor": "redirectUrl"
+    },
+    {
+      "path": "backend/src/services/url.service.js",
+      "anchor": "getOriginalUrl"
+    }
+  ],
+  "sections": [
+    {
+      "id": "flow",
+      "text": "A visitor opens the short link. The backend resolves its code through cache or database, checks its state and domain, and returns an HTTP redirect. Click processing runs asynchronously, so a successful redirect does not guarantee an immediate analytics update."
+    },
+    {
+      "id": "troubleshooting",
+      "text": "Check the full short URL, exact code case, active state, expiry and any required password. A custom hostname must be verified and HTTPS-ready. A missing link is not evidence that the destination website is down."
+    },
+    {
+      "id": "privacy",
+      "text": "Do not share passwords in screenshots, support messages or analytics exports. Password protection controls access through the short link; it does not secure the destination website itself."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Troubleshoot a short link:\n1. Copy the complete short URL and preserve its code case.\n2. Check that the owner has not expired or deactivated it.\n3. Supply a link password only through the normal protected-link page if requested.\n4. For a branded hostname, check DNS and HTTPS readiness.\n5. If the redirect works but analytics is delayed, allow queue processing; the operator may need to check worker health."
+    }
+  ]
+}

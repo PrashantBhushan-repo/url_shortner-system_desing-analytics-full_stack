@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "product-overview",
+  "title": "What PBUrls does",
+  "summary": "Use PBUrls to create short links, share tracked QR codes and review click analytics. Start in the Links dashboard after signing in.",
+  "topics": [
+    "links",
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 1,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/HelpPage.jsx",
+      "anchor": "guide"
+    },
+    {
+      "path": "frontend/src/routes/navigation.js",
+      "anchor": "SETTINGS_ROUTES"
+    }
+  ],
+  "sections": [
+    {
+      "id": "purpose",
+      "text": "Use PBUrls to create short links, share tracked QR codes and review click analytics. Start in the Links dashboard after signing in."
+    },
+    {
+      "id": "boundaries",
+      "text": "A short link records a visit to its redirect endpoint. It cannot reveal activity on an arbitrary destination website. Availability of paid features depends on the current plan."
+    }
+  ]
+}

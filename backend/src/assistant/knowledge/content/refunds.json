@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "refunds",
+  "title": "Refund eligibility and status",
+  "summary": "Open Billing and inspect the payment’s current refund eligibility and reason. Eligibility depends on payment capture, remaining refundable balance, gateway charge, existing refund request and the self-service window. A purchase is not automatically refundable.",
+  "topics": [
+    "billing"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/billing"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/services/billingPolicy.js",
+      "anchor": "refundEligibility"
+    },
+    {
+      "path": "frontend/src/pages/HelpPage.jsx",
+      "anchor": "provider confirmation"
+    }
+  ],
+  "sections": [
+    {
+      "id": "eligibility",
+      "text": "Open Billing and inspect the payment’s current refund eligibility and reason. Eligibility depends on payment capture, remaining refundable balance, gateway charge, existing refund request and the self-service window. A purchase is not automatically refundable."
+    },
+    {
+      "id": "policy",
+      "text": "The current self-service policy uses a 14-day window from the recorded paid time. The server’s eligibility result is authoritative for the actual payment; do not calculate approval from this guide alone."
+    },
+    {
+      "id": "status",
+      "text": "A requested or pending refund is not completed until provider confirmation. If a request already exists, check its status instead of making another. No fixed bank settlement time is guaranteed here."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Check an eligible refund:\n1. Open Billing and find the intended payment.\n2. Read the current eligibility result and reason.\n3. If the self-service option is available, review and submit the request.\n4. Track that existing request until provider confirmation; requested or pending is not completed. Do not submit duplicates. Eligibility depends on the server checks and recorded payment, not a promise in this guide."
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "devices-bots",
+  "title": "Device, browser and bot classification",
+  "summary": "Device and browser labels come from request user-agent information and supported browser brand hints. Privacy browsers may report a shared engine identity, so Brave can appear as Chromium or Chrome.",
+  "topics": [
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/utils/browserIdentity.js",
+      "anchor": "resolveBrowserIdentity"
+    },
+    {
+      "path": "backend/worker/index.js",
+      "anchor": "isUserAgentBot"
+    },
+    {
+      "path": "backend/src/routes/analytics.routes.js",
+      "anchor": "device_browser_analytics"
+    }
+  ],
+  "sections": [
+    {
+      "id": "signals",
+      "text": "Device and browser labels come from request user-agent information and supported browser brand hints. Privacy browsers may report a shared engine identity, so Brave can appear as Chromium or Chrome."
+    },
+    {
+      "id": "bots",
+      "text": "Bot classification uses request heuristics such as known crawler user agents and unusual request rates. It is an estimate: bots can disguise themselves and legitimate traffic can be classified incorrectly."
+    },
+    {
+      "id": "limits",
+      "text": "Do not interpret browser labels as installed-software detection or bot classification as a guarantee of human identity. Device and browser reports depend on plan access."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Read device, browser and bot reports:\n1. Open a short link from the browser/device you want to test.\n2. Allow click processing and open its Analytics.\n3. Choose the matching range and review available device, browser and bot counts.\n4. Treat labels as request-based estimates: privacy browsers can resemble Chrome/Chromium, and bot heuristics do not verify that every visitor is human."
+    }
+  ]
+}

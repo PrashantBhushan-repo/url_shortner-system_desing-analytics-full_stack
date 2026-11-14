@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "domains",
+  "title": "Set up a custom domain or subdomain",
+  "summary": "A custom domain puts your brand hostname on short links, for example go.example.com. Registering the domain alone does not connect it to PBUrls. You need permission to edit its DNS records and a plan with custom domain access.",
+  "topics": [
+    "domains",
+    "links"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/settings/domains"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/services/customDomain.service.js",
+      "anchor": "domainResponse"
+    },
+    {
+      "path": "backend/src/routes/domain.routes.js",
+      "anchor": "custom_domain_allowed"
+    },
+    {
+      "path": "frontend/src/components/settings/DomainSettings.jsx",
+      "anchor": "domain"
+    }
+  ],
+  "sections": [
+    {
+      "id": "meaning",
+      "text": "A custom domain puts your brand hostname on short links, for example go.example.com. Registering the domain alone does not connect it to PBUrls. You need permission to edit its DNS records and a plan with custom domain access."
+    },
+    {
+      "id": "setup",
+      "text": "Add the hostname in Custom domains without a protocol or path. Copy the exact TXT ownership record and routing values shown for that hostname into its DNS provider. Wait for DNS propagation, then verify in PBUrls. Use the displayed target rather than an invented CNAME address."
+    },
+    {
+      "id": "https",
+      "text": "Ownership verification and HTTPS readiness are separate states. Production certificate provisioning must complete before the hostname becomes active. Check dns_pending, https_pending or active in settings. Do not assume adding a DNS record creates a certificate."
+    },
+    {
+      "id": "use",
+      "text": "Once ready, select the domain when creating a link. A domain must not serve another owner’s links. Existing links are not automatically moved merely by adding a domain."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Use your own branded hostname:\n1. With an eligible plan, open Settings > Custom domains.\n2. Add a hostname such as go.example.com, without https:// or a path.\n3. In your DNS provider, enter the exact ownership TXT and routing records shown by PBUrls.\n4. Wait for propagation, verify ownership, and wait for HTTPS readiness.\n5. When the hostname is active, select it in the create-link form. DNS verification alone does not finish certificate provisioning."
+    }
+  ]
+}

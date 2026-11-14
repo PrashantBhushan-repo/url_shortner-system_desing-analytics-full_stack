@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "sessions-two-factor",
+  "title": "Sessions and two-factor authentication",
+  "summary": "Sessions & security shows account session and login-history controls. Revoke an unwanted session or use the displayed controls for other or all sessions. Revoking a session is not account deletion.",
+  "topics": [
+    "security",
+    "settings"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/settings/security"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/routes/security.routes.js",
+      "anchor": "/sessions"
+    },
+    {
+      "path": "backend/src/services/twoFactor.service.js",
+      "anchor": "backup"
+    },
+    {
+      "path": "frontend/src/components/settings/TwoFactorSettings.jsx",
+      "anchor": "code"
+    }
+  ],
+  "sections": [
+    {
+      "id": "sessions",
+      "text": "Sessions & security shows account session and login-history controls. Revoke an unwanted session or use the displayed controls for other or all sessions. Revoking a session is not account deletion."
+    },
+    {
+      "id": "two-factor",
+      "text": "Open Two-factor authentication, follow authenticator setup, and verify the code before enabling it. Save backup codes privately; a used backup code cannot be reused. Disabling two-factor authentication requires the supported verification flow."
+    },
+    {
+      "id": "safety",
+      "text": "Never paste an authenticator setup secret or backup code into chat. If you suspect account compromise, secure your email account, change your password and review sessions."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Secure your account:\n1. Open Settings > Sessions & security and review the listed sessions.\n2. Revoke sessions you do not recognize, or use the displayed controls for other/all sessions.\n3. Open Settings > Two-factor authentication and start setup.\n4. Add the setup to your authenticator, then verify a current code to enable protection.\n5. Save backup codes privately. Never paste setup secrets, one-time codes or backup codes into the assistant."
+    }
+  ]
+}

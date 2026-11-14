@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "getting-started",
+  "title": "How can I use this website? Getting started with PBUrls",
+  "summary": "PBUrls turns long web addresses into short links, provides tracked QR codes and shows click analytics. Start with one link, share it and review its visits.",
+  "topics": [
+    "links",
+    "analytics",
+    "settings"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 1,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/HelpPage.jsx",
+      "anchor": "const guides"
+    },
+    {
+      "path": "frontend/src/routes/navigation.js",
+      "anchor": "SETTINGS_ROUTES"
+    }
+  ],
+  "sections": [
+    {
+      "id": "first-link",
+      "text": "How can I use this website? Start with this simple workflow:\n1. Create an account or sign in.\n2. Open Links and paste the full destination address beginning with http:// or https://.\n3. Create the short link and copy it.\n4. Share it in a message, website or social post.\n5. Open Analytics beside that link to see its visits after click processing.\n6. If your plan supports QR codes, open the link’s QR customizer, download its image and scan it to test. You can try the public demo first if you only want to explore."
+    },
+    {
+      "id": "next-steps",
+      "text": "Where should I go next?\n- Links: create, find and manage your links.\n- A link’s Analytics: review clicks, sources, audience and supported destination measurements.\n- Settings: profile, security, domains, team members and integrations.\n- Pricing: compare current plans.\n- Billing: inspect your actual subscription, usage and payments.\n- Help: find feature guides. Ask about one named feature, for example: How do I create a QR code? You do not need to configure every advanced feature before creating your first link."
+    },
+    {
+      "id": "limits",
+      "text": "Some features require an eligible plan or extra configuration. A visit to a short link does not reveal everything someone does on the destination website. Measuring destination page time requires that site owner’s permission, an installed tracking script and analytics consent. Never paste passwords, API keys or verification codes into chat."
+    }
+  ]
+}

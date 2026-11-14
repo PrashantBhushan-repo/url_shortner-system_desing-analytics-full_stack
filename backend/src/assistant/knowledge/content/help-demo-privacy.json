@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "help-demo-privacy",
+  "title": "Help, demos and safe account boundaries",
+  "summary": "Help provides guides for links, account access, billing, teams and developer integrations. The demo lets visitors explore sample workspace behavior; sample values are not the signed-in user’s live metrics.",
+  "topics": [
+    "settings",
+    "security"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/HelpPage.jsx",
+      "anchor": "demo"
+    },
+    {
+      "path": "backend/src/routes/auth.routes.js",
+      "anchor": "/delete-account"
+    },
+    {
+      "path": "backend/src/services/profile.service.js",
+      "anchor": "delete"
+    }
+  ],
+  "sections": [
+    {
+      "id": "help",
+      "text": "Help provides guides for links, account access, billing, teams and developer integrations. The demo lets visitors explore sample workspace behavior; sample values are not the signed-in user’s live metrics."
+    },
+    {
+      "id": "account",
+      "text": "Account deletion follows verification and business constraints. Billing history or team responsibilities can require support review; deleting an account must not be described as unconditional erasure of every retained record."
+    },
+    {
+      "id": "scope",
+      "text": "General product documentation can be public, while your links, analytics, subscription, billing records and security settings require verified access. Real administration is restricted; demo administration is not privileged access. The assistant must never disclose credentials or another account’s data."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Find help or try the demo:\n1. Open Help and search for links, billing, security or a developer feature.\n2. Follow its link to the appropriate screen.\n3. To explore without using real account data, open the public demo.\n4. Sign in to save and manage your own links. Demo records are fictional, and demo administration does not give real platform privileges."
+    }
+  ]
+}

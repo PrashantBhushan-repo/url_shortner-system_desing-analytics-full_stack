@@ -1,0 +1,720 @@
+{
+  "schemaVersion": 1,
+  "status": "retrieval-expectations-not-yet-executed",
+  "cases": [
+    {
+      "id": "kb-product-overview-1",
+      "question": "What can I do with PBUrls?",
+      "expectedArticleIds": [
+        "product-overview"
+      ],
+      "requiredSectionIds": [
+        "product-overview:purpose",
+        "product-overview:boundaries"
+      ],
+      "reviewFocus": "A short link records a visit to its redirect endpoint. It cannot reveal activity on an arbitrary destination website. Availability of paid features depends on the current plan."
+    },
+    {
+      "id": "kb-product-overview-2",
+      "question": "Can a short link tell me everything someone does on another website?",
+      "expectedArticleIds": [
+        "product-overview"
+      ],
+      "requiredSectionIds": [
+        "product-overview:purpose",
+        "product-overview:boundaries"
+      ],
+      "reviewFocus": "A short link records a visit to its redirect endpoint. It cannot reveal activity on an arbitrary destination website. Availability of paid features depends on the current plan."
+    },
+    {
+      "id": "kb-create-links-1",
+      "question": "How do I create my first short URL?",
+      "expectedArticleIds": [
+        "create-links"
+      ],
+      "requiredSectionIds": [
+        "create-links:steps",
+        "create-links:codes",
+        "create-links:validation"
+      ],
+      "reviewFocus": "Keep the short code case unchanged. An already-used alias cannot be allocated to another link. An expired or inactive link will not redirect normally."
+    },
+    {
+      "id": "kb-create-links-2",
+      "question": "Is the generated code an encrypted database ID?",
+      "expectedArticleIds": [
+        "create-links"
+      ],
+      "requiredSectionIds": [
+        "create-links:steps",
+        "create-links:codes",
+        "create-links:validation"
+      ],
+      "reviewFocus": "Keep the short code case unchanged. An already-used alias cannot be allocated to another link. An expired or inactive link will not redirect normally."
+    },
+    {
+      "id": "kb-manage-links-1",
+      "question": "How can I edit the destination of a link?",
+      "expectedArticleIds": [
+        "manage-links"
+      ],
+      "requiredSectionIds": [
+        "manage-links:find",
+        "manage-links:edit",
+        "manage-links:bulk"
+      ],
+      "reviewFocus": "Bulk link creation requires the bulk creation feature on the current plan. Review validation errors rather than assuming every submitted URL succeeded."
+    },
+    {
+      "id": "kb-manage-links-2",
+      "question": "Does deleting a link erase every analytics record?",
+      "expectedArticleIds": [
+        "manage-links"
+      ],
+      "requiredSectionIds": [
+        "manage-links:find",
+        "manage-links:edit",
+        "manage-links:bulk"
+      ],
+      "reviewFocus": "Bulk link creation requires the bulk creation feature on the current plan. Review validation errors rather than assuming every submitted URL succeeded."
+    },
+    {
+      "id": "kb-redirect-help-1",
+      "question": "Why does my expired short link fail?",
+      "expectedArticleIds": [
+        "redirect-help"
+      ],
+      "requiredSectionIds": [
+        "redirect-help:flow",
+        "redirect-help:troubleshooting",
+        "redirect-help:privacy"
+      ],
+      "reviewFocus": "Do not share passwords in screenshots, support messages or analytics exports. Password protection controls access through the short link; it does not secure the destination website itself."
+    },
+    {
+      "id": "kb-redirect-help-2",
+      "question": "Why is analytics delayed even though the redirect worked?",
+      "expectedArticleIds": [
+        "redirect-help"
+      ],
+      "requiredSectionIds": [
+        "redirect-help:flow",
+        "redirect-help:troubleshooting",
+        "redirect-help:privacy"
+      ],
+      "reviewFocus": "Do not share passwords in screenshots, support messages or analytics exports. Password protection controls access through the short link; it does not secure the destination website itself."
+    },
+    {
+      "id": "kb-qr-tracking-1",
+      "question": "Why does my printed QR not increase QR scan counts?",
+      "expectedArticleIds": [
+        "qr-tracking"
+      ],
+      "requiredSectionIds": [
+        "qr-tracking:use",
+        "qr-tracking:counting",
+        "qr-tracking:limits"
+      ],
+      "reviewFocus": "The marker measures marked redirect requests, not proof that a physical camera scanned a printed image. Someone can open or copy the marked URL directly."
+    },
+    {
+      "id": "kb-qr-tracking-2",
+      "question": "Does a QR marker prove someone used a camera?",
+      "expectedArticleIds": [
+        "qr-tracking"
+      ],
+      "requiredSectionIds": [
+        "qr-tracking:use",
+        "qr-tracking:counting",
+        "qr-tracking:limits"
+      ],
+      "reviewFocus": "The marker measures marked redirect requests, not proof that a physical camera scanned a printed image. Someone can open or copy the marked URL directly."
+    },
+    {
+      "id": "kb-analytics-overview-1",
+      "question": "Where can I see clicks and traffic trends?",
+      "expectedArticleIds": [
+        "analytics-overview"
+      ],
+      "requiredSectionIds": [
+        "analytics-overview:open",
+        "analytics-overview:freshness",
+        "analytics-overview:interpretation"
+      ],
+      "reviewFocus": "Compare the same link, date range and filters. Retention and feature access depend on the current subscription. Empty results are not automatically a tracking defect."
+    },
+    {
+      "id": "kb-analytics-overview-2",
+      "question": "Why are some analytics panels locked?",
+      "expectedArticleIds": [
+        "analytics-overview"
+      ],
+      "requiredSectionIds": [
+        "analytics-overview:open",
+        "analytics-overview:freshness",
+        "analytics-overview:interpretation"
+      ],
+      "reviewFocus": "Compare the same link, date range and filters. Retention and feature access depend on the current subscription. Empty results are not automatically a tracking defect."
+    },
+    {
+      "id": "kb-unique-visitors-1",
+      "question": "Do repeated clicks count as new visitors?",
+      "expectedArticleIds": [
+        "unique-visitors"
+      ],
+      "requiredSectionIds": [
+        "unique-visitors:method",
+        "unique-visitors:limits",
+        "unique-visitors:testing"
+      ],
+      "reviewFocus": "For a controlled check, click the same link repeatedly in one browser profile, then in a separate profile, and compare the same date range after worker processing. Do not treat headline totals from different reports as identical definitions."
+    },
+    {
+      "id": "kb-unique-visitors-2",
+      "question": "Does one unique visitor mean exactly one person?",
+      "expectedArticleIds": [
+        "unique-visitors"
+      ],
+      "requiredSectionIds": [
+        "unique-visitors:method",
+        "unique-visitors:limits",
+        "unique-visitors:testing"
+      ],
+      "reviewFocus": "For a controlled check, click the same link repeatedly in one browser profile, then in a separate profile, and compare the same date range after worker processing. Do not treat headline totals from different reports as identical definitions."
+    },
+    {
+      "id": "kb-locations-1",
+      "question": "Why does a click show the wrong city?",
+      "expectedArticleIds": [
+        "locations"
+      ],
+      "requiredSectionIds": [
+        "locations:method",
+        "locations:limits",
+        "locations:check"
+      ],
+      "reviewFocus": "Test from a real public connection, compare country as well as city, and allow worker processing. Missing plan access is different from an unknown IP location. Exact physical tracking cannot be promised."
+    },
+    {
+      "id": "kb-locations-2",
+      "question": "Will refreshing GeoIP repair old click locations?",
+      "expectedArticleIds": [
+        "locations"
+      ],
+      "requiredSectionIds": [
+        "locations:method",
+        "locations:limits",
+        "locations:check"
+      ],
+      "reviewFocus": "Test from a real public connection, compare country as well as city, and allow worker processing. Missing plan access is different from an unknown IP location. Exact physical tracking cannot be promised."
+    },
+    {
+      "id": "kb-devices-bots-1",
+      "question": "Why does Brave appear as Chrome?",
+      "expectedArticleIds": [
+        "devices-bots"
+      ],
+      "requiredSectionIds": [
+        "devices-bots:signals",
+        "devices-bots:bots",
+        "devices-bots:limits"
+      ],
+      "reviewFocus": "Do not interpret browser labels as installed-software detection or bot classification as a guarantee of human identity. Device and browser reports depend on plan access."
+    },
+    {
+      "id": "kb-devices-bots-2",
+      "question": "Can a crawler disguise itself as a human browser?",
+      "expectedArticleIds": [
+        "devices-bots"
+      ],
+      "requiredSectionIds": [
+        "devices-bots:signals",
+        "devices-bots:bots",
+        "devices-bots:limits"
+      ],
+      "reviewFocus": "Do not interpret browser labels as installed-software detection or bot classification as a guarantee of human identity. Device and browser reports depend on plan access."
+    },
+    {
+      "id": "kb-utm-referrers-1",
+      "question": "What is the difference between UTM and referrer?",
+      "expectedArticleIds": [
+        "utm-referrers"
+      ],
+      "requiredSectionIds": [
+        "utm-referrers:utm",
+        "utm-referrers:referrer",
+        "utm-referrers:limits"
+      ],
+      "reviewFocus": "UTM values can be copied, removed or changed. They are campaign attribution labels, not verified identity or proof of a sale. Keep personal information out of tags."
+    },
+    {
+      "id": "kb-utm-referrers-2",
+      "question": "Does the person clicking need to install UTM?",
+      "expectedArticleIds": [
+        "utm-referrers"
+      ],
+      "requiredSectionIds": [
+        "utm-referrers:utm",
+        "utm-referrers:referrer",
+        "utm-referrers:limits"
+      ],
+      "reviewFocus": "UTM values can be copied, removed or changed. They are campaign attribution labels, not verified identity or proof of a sale. Keep personal information out of tags."
+    },
+    {
+      "id": "kb-destination-measurement-1",
+      "question": "How do I track page time on my destination?",
+      "expectedArticleIds": [
+        "destination-measurement"
+      ],
+      "requiredSectionIds": [
+        "destination-measurement:requirements",
+        "destination-measurement:signals",
+        "destination-measurement:reports",
+        "destination-measurement:limits"
+      ],
+      "reviewFocus": "These measurements cover participating, consenting attributed visits, not all destination traffic. A client-reported goal is not a verified purchase. An ordinary redirect cannot measure time on a website where the script is absent."
+    },
+    {
+      "id": "kb-destination-measurement-2",
+      "question": "Can I track time on a site I do not control?",
+      "expectedArticleIds": [
+        "destination-measurement"
+      ],
+      "requiredSectionIds": [
+        "destination-measurement:requirements",
+        "destination-measurement:signals",
+        "destination-measurement:reports",
+        "destination-measurement:limits"
+      ],
+      "reviewFocus": "These measurements cover participating, consenting attributed visits, not all destination traffic. A client-reported goal is not a verified purchase. An ordinary redirect cannot measure time on a website where the script is absent."
+    },
+    {
+      "id": "kb-analytics-exports-1",
+      "question": "How can I save the analytics page as an image?",
+      "expectedArticleIds": [
+        "analytics-exports"
+      ],
+      "requiredSectionIds": [
+        "analytics-exports:images",
+        "analytics-exports:csv"
+      ],
+      "reviewFocus": "CSV export requires an eligible plan. Select the intended link and range before exporting. A downloaded report is not a live dashboard and will not update when new clicks arrive."
+    },
+    {
+      "id": "kb-analytics-exports-2",
+      "question": "Why can I not export a CSV?",
+      "expectedArticleIds": [
+        "analytics-exports"
+      ],
+      "requiredSectionIds": [
+        "analytics-exports:images",
+        "analytics-exports:csv"
+      ],
+      "reviewFocus": "CSV export requires an eligible plan. Select the intended link and range before exporting. A downloaded report is not a live dashboard and will not update when new clicks arrive."
+    },
+    {
+      "id": "kb-domains-1",
+      "question": "How do I connect go.example.com?",
+      "expectedArticleIds": [
+        "domains"
+      ],
+      "requiredSectionIds": [
+        "domains:meaning",
+        "domains:setup",
+        "domains:https",
+        "domains:use"
+      ],
+      "reviewFocus": "Once ready, select the domain when creating a link. A domain must not serve another owner’s links. Existing links are not automatically moved merely by adding a domain."
+    },
+    {
+      "id": "kb-domains-2",
+      "question": "Does verified DNS mean HTTPS is ready?",
+      "expectedArticleIds": [
+        "domains"
+      ],
+      "requiredSectionIds": [
+        "domains:meaning",
+        "domains:setup",
+        "domains:https",
+        "domains:use"
+      ],
+      "reviewFocus": "Once ready, select the domain when creating a link. A domain must not serve another owner’s links. Existing links are not automatically moved merely by adding a domain."
+    },
+    {
+      "id": "kb-sign-in-1",
+      "question": "Why is a social login option missing?",
+      "expectedArticleIds": [
+        "sign-in"
+      ],
+      "requiredSectionIds": [
+        "sign-in:account",
+        "sign-in:recovery",
+        "sign-in:oauth"
+      ],
+      "reviewFocus": "If social sign-in fails with a redirect mismatch, the site operator must align the provider’s registered callback with the deployed callback. A visitor cannot fix this by changing an account password."
+    },
+    {
+      "id": "kb-sign-in-2",
+      "question": "How do I recover account access?",
+      "expectedArticleIds": [
+        "sign-in"
+      ],
+      "requiredSectionIds": [
+        "sign-in:account",
+        "sign-in:recovery",
+        "sign-in:oauth"
+      ],
+      "reviewFocus": "If social sign-in fails with a redirect mismatch, the site operator must align the provider’s registered callback with the deployed callback. A visitor cannot fix this by changing an account password."
+    },
+    {
+      "id": "kb-profile-password-1",
+      "question": "How do I change my profile photo?",
+      "expectedArticleIds": [
+        "profile-password"
+      ],
+      "requiredSectionIds": [
+        "profile-password:profile",
+        "profile-password:email",
+        "profile-password:password"
+      ],
+      "reviewFocus": "Use Password settings to change a password and supply the required current credentials. Use recovery when you cannot provide them. Do not ask the assistant to display, recover or store your existing password."
+    },
+    {
+      "id": "kb-profile-password-2",
+      "question": "Does typing a new email immediately change my account email?",
+      "expectedArticleIds": [
+        "profile-password"
+      ],
+      "requiredSectionIds": [
+        "profile-password:profile",
+        "profile-password:email",
+        "profile-password:password"
+      ],
+      "reviewFocus": "Use Password settings to change a password and supply the required current credentials. Use recovery when you cannot provide them. Do not ask the assistant to display, recover or store your existing password."
+    },
+    {
+      "id": "kb-sessions-two-factor-1",
+      "question": "How do I remove an unknown session?",
+      "expectedArticleIds": [
+        "sessions-two-factor"
+      ],
+      "requiredSectionIds": [
+        "sessions-two-factor:sessions",
+        "sessions-two-factor:two-factor",
+        "sessions-two-factor:safety"
+      ],
+      "reviewFocus": "Never paste an authenticator setup secret or backup code into chat. If you suspect account compromise, secure your email account, change your password and review sessions."
+    },
+    {
+      "id": "kb-sessions-two-factor-2",
+      "question": "Can I reuse my two-factor backup code?",
+      "expectedArticleIds": [
+        "sessions-two-factor"
+      ],
+      "requiredSectionIds": [
+        "sessions-two-factor:sessions",
+        "sessions-two-factor:two-factor",
+        "sessions-two-factor:safety"
+      ],
+      "reviewFocus": "Never paste an authenticator setup secret or backup code into chat. If you suspect account compromise, secure your email account, change your password and review sessions."
+    },
+    {
+      "id": "kb-teams-1",
+      "question": "Who can invite team members?",
+      "expectedArticleIds": [
+        "teams"
+      ],
+      "requiredSectionIds": [
+        "teams:membership",
+        "teams:limits"
+      ],
+      "reviewFocus": "Invitations and team capacity depend on current business rules and plan access. Team membership does not by itself mean all personal links and analytics are shared. Do not claim access to another member’s account."
+    },
+    {
+      "id": "kb-teams-2",
+      "question": "Does joining a team share every member’s personal links?",
+      "expectedArticleIds": [
+        "teams"
+      ],
+      "requiredSectionIds": [
+        "teams:membership",
+        "teams:limits"
+      ],
+      "reviewFocus": "Invitations and team capacity depend on current business rules and plan access. Team membership does not by itself mean all personal links and analytics are shared. Do not claim access to another member’s account."
+    },
+    {
+      "id": "kb-plans-quotas-1",
+      "question": "Where do I compare current plans and limits?",
+      "expectedArticleIds": [
+        "plans-quotas"
+      ],
+      "requiredSectionIds": [
+        "plans-quotas:compare",
+        "plans-quotas:live",
+        "plans-quotas:limits"
+      ],
+      "reviewFocus": "Reaching a quota or lacking a feature can prevent an operation even when the form is visible. Check the current plan before retrying."
+    },
+    {
+      "id": "kb-plans-quotas-2",
+      "question": "Does every plan include every documented feature?",
+      "expectedArticleIds": [
+        "plans-quotas"
+      ],
+      "requiredSectionIds": [
+        "plans-quotas:compare",
+        "plans-quotas:live",
+        "plans-quotas:limits"
+      ],
+      "reviewFocus": "Reaching a quota or lacking a feature can prevent an operation even when the form is visible. Check the current plan before retrying."
+    },
+    {
+      "id": "kb-payments-1",
+      "question": "My checkout is pending after money was debited; should I buy again?",
+      "expectedArticleIds": [
+        "payments"
+      ],
+      "requiredSectionIds": [
+        "payments:checkout",
+        "payments:pending",
+        "payments:renewals"
+      ],
+      "reviewFocus": "Renewals are manual in the current product flow. Review current plan dates and payment history in Billing rather than assuming an automatic recurring charge. Test-mode transactions do not establish a real paid production charge."
+    },
+    {
+      "id": "kb-payments-2",
+      "question": "Will renewal charge my card automatically?",
+      "expectedArticleIds": [
+        "payments"
+      ],
+      "requiredSectionIds": [
+        "payments:checkout",
+        "payments:pending",
+        "payments:renewals"
+      ],
+      "reviewFocus": "Renewals are manual in the current product flow. Review current plan dates and payment history in Billing rather than assuming an automatic recurring charge. Test-mode transactions do not establish a real paid production charge."
+    },
+    {
+      "id": "kb-refunds-1",
+      "question": "Does every purchase qualify for a refund?",
+      "expectedArticleIds": [
+        "refunds"
+      ],
+      "requiredSectionIds": [
+        "refunds:eligibility",
+        "refunds:policy",
+        "refunds:status"
+      ],
+      "reviewFocus": "A requested or pending refund is not completed until provider confirmation. If a request already exists, check its status instead of making another. No fixed bank settlement time is guaranteed here."
+    },
+    {
+      "id": "kb-refunds-2",
+      "question": "Is a pending refund already completed?",
+      "expectedArticleIds": [
+        "refunds"
+      ],
+      "requiredSectionIds": [
+        "refunds:eligibility",
+        "refunds:policy",
+        "refunds:status"
+      ],
+      "reviewFocus": "A requested or pending refund is not completed until provider confirmation. If a request already exists, check its status instead of making another. No fixed bank settlement time is guaranteed here."
+    },
+    {
+      "id": "kb-api-keys-1",
+      "question": "Can I recover a lost raw API key?",
+      "expectedArticleIds": [
+        "api-keys"
+      ],
+      "requiredSectionIds": [
+        "api-keys:setup",
+        "api-keys:access",
+        "api-keys:safety"
+      ],
+      "reviewFocus": "Do not put keys into public code, screenshots, destination URLs or assistant messages. Revoke a key that may have been exposed."
+    },
+    {
+      "id": "kb-api-keys-2",
+      "question": "Can I use my API key on every browser-login endpoint?",
+      "expectedArticleIds": [
+        "api-keys"
+      ],
+      "requiredSectionIds": [
+        "api-keys:setup",
+        "api-keys:access",
+        "api-keys:safety"
+      ],
+      "reviewFocus": "Do not put keys into public code, screenshots, destination URLs or assistant messages. Revoke a key that may have been exposed."
+    },
+    {
+      "id": "kb-webhooks-1",
+      "question": "Does registering a webhook prove delivery?",
+      "expectedArticleIds": [
+        "webhooks"
+      ],
+      "requiredSectionIds": [
+        "webhooks:configuration",
+        "webhooks:limits"
+      ],
+      "reviewFocus": "Registration proves configuration was saved; it does not prove delivery. The current product must not promise guaranteed delivery, automatic retry history, replay or a working test-delivery control from this guide. Validate actual receipt at your receiver before relying on it."
+    },
+    {
+      "id": "kb-webhooks-2",
+      "question": "Where can I configure webhook access?",
+      "expectedArticleIds": [
+        "webhooks"
+      ],
+      "requiredSectionIds": [
+        "webhooks:configuration",
+        "webhooks:limits"
+      ],
+      "reviewFocus": "Registration proves configuration was saved; it does not prove delivery. The current product must not promise guaranteed delivery, automatic retry history, replay or a working test-delivery control from this guide. Validate actual receipt at your receiver before relying on it."
+    },
+    {
+      "id": "kb-mcp-1",
+      "question": "What do I need for local MCP client setup?",
+      "expectedArticleIds": [
+        "mcp"
+      ],
+      "requiredSectionIds": [
+        "mcp:setup",
+        "mcp:authorization",
+        "mcp:distinction"
+      ],
+      "reviewFocus": "MCP client integration and the website’s rebuilt chat assistant are separate entry points. Do not assume the new assistant’s planned capabilities are already released or that a public npx package exists."
+    },
+    {
+      "id": "kb-mcp-2",
+      "question": "Is MCP the same entry point as the new website assistant?",
+      "expectedArticleIds": [
+        "mcp"
+      ],
+      "requiredSectionIds": [
+        "mcp:setup",
+        "mcp:authorization",
+        "mcp:distinction"
+      ],
+      "reviewFocus": "MCP client integration and the website’s rebuilt chat assistant are separate entry points. Do not assume the new assistant’s planned capabilities are already released or that a public npx package exists."
+    },
+    {
+      "id": "kb-help-demo-privacy-1",
+      "question": "Are demo metrics my real account data?",
+      "expectedArticleIds": [
+        "help-demo-privacy"
+      ],
+      "requiredSectionIds": [
+        "help-demo-privacy:help",
+        "help-demo-privacy:account",
+        "help-demo-privacy:scope"
+      ],
+      "reviewFocus": "General product documentation can be public, while your links, analytics, subscription, billing records and security settings require verified access. Real administration is restricted; demo administration is not privileged access. The assistant must never disclose credentials or another account’s data."
+    },
+    {
+      "id": "kb-help-demo-privacy-2",
+      "question": "Can the assistant disclose another account’s analytics?",
+      "expectedArticleIds": [
+        "help-demo-privacy"
+      ],
+      "requiredSectionIds": [
+        "help-demo-privacy:help",
+        "help-demo-privacy:account",
+        "help-demo-privacy:scope"
+      ],
+      "reviewFocus": "General product documentation can be public, while your links, analytics, subscription, billing records and security settings require verified access. Real administration is restricted; demo administration is not privileged access. The assistant must never disclose credentials or another account’s data."
+    },
+    {
+      "id": "kb-getting-started-1",
+      "question": "How can I use this website?",
+      "expectedArticleIds": [
+        "getting-started"
+      ],
+      "requiredSectionIds": [
+        "getting-started:first-link",
+        "getting-started:next-steps",
+        "getting-started:limits"
+      ],
+      "reviewFocus": "Some features require an eligible plan or extra configuration. A visit to a short link does not reveal everything someone does on the destination website. Measuring destination page time requires that site owner’s permission, an installed tracking script and analytics consent. Never paste passwords, API keys or verification codes into chat."
+    },
+    {
+      "id": "kb-getting-started-2",
+      "question": "How do I get started using PBUrls?",
+      "expectedArticleIds": [
+        "getting-started"
+      ],
+      "requiredSectionIds": [
+        "getting-started:first-link",
+        "getting-started:next-steps",
+        "getting-started:limits"
+      ],
+      "reviewFocus": "Some features require an eligible plan or extra configuration. A visit to a short link does not reveal everything someone does on the destination website. Measuring destination page time requires that site owner’s permission, an installed tracking script and analytics consent. Never paste passwords, API keys or verification codes into chat."
+    },
+    {
+      "id": "kb-feature-catalog-1",
+      "question": "What are the features available?",
+      "expectedArticleIds": [
+        "feature-catalog"
+      ],
+      "requiredSectionIds": [
+        "feature-catalog:available-features",
+        "feature-catalog:limits"
+      ],
+      "reviewFocus": "This list describes supported product areas, not features included in every plan or enabled on every deployment. Check Pricing for current public offerings and Billing for your actual access. Location and unique visitors are estimates; QR markers are not proof of camera scans; goals are not verified purchases. General guides do not give access to another account’s data. Ask for the steps for one feature when you want a detailed walkthrough."
+    },
+    {
+      "id": "kb-feature-catalog-2",
+      "question": "Which features does this website provide?",
+      "expectedArticleIds": [
+        "feature-catalog"
+      ],
+      "requiredSectionIds": [
+        "feature-catalog:available-features",
+        "feature-catalog:limits"
+      ],
+      "reviewFocus": "This list describes supported product areas, not features included in every plan or enabled on every deployment. Check Pricing for current public offerings and Billing for your actual access. Location and unique visitors are estimates; QR markers are not proof of camera scans; goals are not verified purchases. General guides do not give access to another account’s data. Ask for the steps for one feature when you want a detailed walkthrough."
+    },
+    {
+      "id": "kb-feature-walkthroughs-1",
+      "question": "Steps to use each feature of this website",
+      "expectedArticleIds": [
+        "feature-walkthroughs"
+      ],
+      "requiredSectionIds": [
+        "feature-walkthroughs:links-and-reports",
+        "feature-walkthroughs:account-and-business",
+        "feature-walkthroughs:limits"
+      ],
+      "reviewFocus": "These are navigation checklists, not an instruction to enable every feature. Plan access, ownership, current permissions and deployment configuration still apply. Ask for one feature by name for its full guide. Do not share secrets in chat. The site cannot measure activity on an unrelated destination without its installed consent-based integration."
+    },
+    {
+      "id": "kb-feature-walkthroughs-2",
+      "question": "Show a step by step guide for all website features",
+      "expectedArticleIds": [
+        "feature-walkthroughs"
+      ],
+      "requiredSectionIds": [
+        "feature-walkthroughs:links-and-reports",
+        "feature-walkthroughs:account-and-business",
+        "feature-walkthroughs:limits"
+      ],
+      "reviewFocus": "These are navigation checklists, not an instruction to enable every feature. Plan access, ownership, current permissions and deployment configuration still apply. Ask for one feature by name for its full guide. Do not share secrets in chat. The site cannot measure activity on an unrelated destination without its installed consent-based integration."
+    }
+  ],
+  "liveDataCases": [
+    {
+      "question": "What is my current subscription?",
+      "requiredTool": "getMySubscription"
+    },
+    {
+      "question": "What are the current plan prices?",
+      "requiredTool": "getPublicPlans"
+    },
+    {
+      "question": "How many clicks does my link have today?",
+      "requiredTool": "getLinkAnalytics"
+    },
+    {
+      "question": "Show my current links",
+      "requiredTool": "listMyLinks"
+    }
+  ]
+}

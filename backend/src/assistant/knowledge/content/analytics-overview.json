@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "analytics-overview",
+  "title": "Read a link analytics report",
+  "summary": "Open Analytics for the intended link from the Links dashboard. Choose a date range before comparing clicks, visitors, trends, sources, QR traffic and bot traffic. Geography and device reports can require plan features.",
+  "topics": [
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/dashboard"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/Analytics.jsx",
+      "anchor": "range"
+    },
+    {
+      "path": "backend/src/routes/analytics.routes.js",
+      "anchor": "/overview"
+    },
+    {
+      "path": "backend/src/controllers/url.controller.js",
+      "anchor": "addClickJob"
+    }
+  ],
+  "sections": [
+    {
+      "id": "open",
+      "text": "Open Analytics for the intended link from the Links dashboard. Choose a date range before comparing clicks, visitors, trends, sources, QR traffic and bot traffic. Geography and device reports can require plan features."
+    },
+    {
+      "id": "freshness",
+      "text": "The worker processes queued click events after the redirect. Allow processing time and refresh the report. If all reports remain unchanged, the operator should check worker and queue health."
+    },
+    {
+      "id": "interpretation",
+      "text": "Compare the same link, date range and filters. Retention and feature access depend on the current subscription. Empty results are not automatically a tracking defect."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Check clicks and audience:\n1. Share your short URL and open it at least once.\n2. In Links, open Analytics for that link.\n3. Choose the date range you want to inspect.\n4. Review clicks, unique visitors, trends, sources, QR visits and bot traffic; open available location and device reports.\n5. Keep the link, range and filters the same when comparing results. Newly queued clicks may take time to appear; access and retention depend on your plan."
+    }
+  ]
+}

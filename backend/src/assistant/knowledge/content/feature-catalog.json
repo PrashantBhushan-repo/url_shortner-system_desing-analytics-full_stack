@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "feature-catalog",
+  "title": "What features are available on the PBUrls website?",
+  "summary": "PBUrls includes link management, tracked QR codes, click analytics, account settings and optional business/developer features. Availability depends on plan access and configuration.",
+  "topics": [
+    "links",
+    "analytics",
+    "settings"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 1,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/HelpPage.jsx",
+      "anchor": "const guides"
+    },
+    {
+      "path": "frontend/src/routes/navigation.js",
+      "anchor": "SETTINGS_ROUTES"
+    }
+  ],
+  "sections": [
+    {
+      "id": "available-features",
+      "text": "What features are available?\n1. Short links: create shareable links; use supported aliases, expiry and password options.\n2. Link management: find links, edit supported fields and deactivate them; bulk creation needs plan access.\n3. QR codes: customize and download tracked QR images.\n4. Click analytics: clicks, estimated unique visitors, time trends, sources/UTM, QR visits, bots and available device/location reports.\n5. Report exports: full/section PNG snapshots and eligible CSV export.\n6. Destination measurement: page views, active time, sections and client-reported goals on a consenting destination site with its script installed.\n7. Branded links: connect a custom hostname using DNS verification and HTTPS readiness.\n8. Account controls: profile photo, password, sessions, two-factor authentication and appearance.\n9. Business/developer tools: team membership, API keys, webhook registration and MCP client integration.\n10. Plans and billing: current subscription, usage, payments and eligible refund requests. Help and public demos support exploration."
+    },
+    {
+      "id": "limits",
+      "text": "This list describes supported product areas, not features included in every plan or enabled on every deployment. Check Pricing for current public offerings and Billing for your actual access. Location and unique visitors are estimates; QR markers are not proof of camera scans; goals are not verified purchases. General guides do not give access to another account’s data. Ask for the steps for one feature when you want a detailed walkthrough."
+    }
+  ]
+}

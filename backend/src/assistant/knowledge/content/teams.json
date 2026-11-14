@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "teams",
+  "title": "Team invitations and membership",
+  "summary": "Team members settings lets signed-in users manage supported team creation and invitation flows. Owners and admins can invite or revoke members; members can view permitted membership information.",
+  "topics": [
+    "settings"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/settings/team"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/routes/team.routes.js",
+      "anchor": "requireTeamRole"
+    },
+    {
+      "path": "backend/prisma/schema.prisma",
+      "anchor": "model Team"
+    },
+    {
+      "path": "frontend/src/components/settings/TeamSettings.jsx",
+      "anchor": "invite"
+    }
+  ],
+  "sections": [
+    {
+      "id": "membership",
+      "text": "Team members settings lets signed-in users manage supported team creation and invitation flows. Owners and admins can invite or revoke members; members can view permitted membership information."
+    },
+    {
+      "id": "limits",
+      "text": "Invitations and team capacity depend on current business rules and plan access. Team membership does not by itself mean all personal links and analytics are shared. Do not claim access to another member’s account."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Use team membership:\n1. Open Settings > Team members.\n2. Create a team through the displayed flow if needed.\n3. If you are an owner/admin with plan capacity, invite the intended member.\n4. Review invitation and membership status before changing permitted roles or revoking access. Membership does not automatically share every member’s personal links or analytics."
+    }
+  ]
+}

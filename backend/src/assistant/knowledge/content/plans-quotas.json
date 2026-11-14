@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "plans-quotas",
+  "title": "Plans, feature access and quotas",
+  "summary": "Use Pricing for the current public plans, prices, currencies and billing cycles. Use Billing for your active subscription and usage. Feature names in a guide do not mean every plan includes them.",
+  "topics": [
+    "billing"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/pricing"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/PricingPage.jsx",
+      "anchor": "/plans"
+    },
+    {
+      "path": "backend/prisma/schema.prisma",
+      "anchor": "model PlanLimit"
+    },
+    {
+      "path": "backend/src/services/planLimitService.js",
+      "anchor": "hasFeature"
+    }
+  ],
+  "sections": [
+    {
+      "id": "compare",
+      "text": "Use Pricing for the current public plans, prices, currencies and billing cycles. Use Billing for your active subscription and usage. Feature names in a guide do not mean every plan includes them."
+    },
+    {
+      "id": "live",
+      "text": "Prices, link limits, retention, team capacity and current remaining quota are live application data. The assistant must obtain them through an authorized tool or direct you to the relevant screen; static text must not invent a current value."
+    },
+    {
+      "id": "limits",
+      "text": "Reaching a quota or lacking a feature can prevent an operation even when the form is visible. Check the current plan before retrying."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Check plan access and usage:\n1. Open Pricing to compare current public plans and billing cycles.\n2. Sign in and open Billing for your actual subscription and usage.\n3. Check whether the feature you need is included and whether quota remains.\n4. Follow the displayed purchase flow if you choose another plan. Prices, capacity and remaining quota must come from the live screen, not a fixed guide."
+    }
+  ]
+}

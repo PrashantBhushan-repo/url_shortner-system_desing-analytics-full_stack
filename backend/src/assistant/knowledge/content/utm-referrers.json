@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "utm-referrers",
+  "title": "UTM campaigns versus referrers",
+  "summary": "UTM tags are labels you add when sharing a link: utm_source identifies the source, utm_medium the channel and utm_campaign the campaign. For example, append ?utm_source=newsletter&utm_medium=email&utm_campaign=spring to a short link; use & if it already has a query string.",
+  "topics": [
+    "analytics",
+    "links"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/utils/campaign.js",
+      "anchor": "campaignTags"
+    },
+    {
+      "path": "backend/src/controllers/url.controller.js",
+      "anchor": "referrer"
+    }
+  ],
+  "sections": [
+    {
+      "id": "utm",
+      "text": "UTM tags are labels you add when sharing a link: utm_source identifies the source, utm_medium the channel and utm_campaign the campaign. For example, append ?utm_source=newsletter&utm_medium=email&utm_campaign=spring to a short link; use & if it already has a query string."
+    },
+    {
+      "id": "referrer",
+      "text": "The referrer comes from the browser request header and can be missing because of app behavior or privacy settings. UTM labels are supplied by the link creator; the person clicking does not need to install anything."
+    },
+    {
+      "id": "limits",
+      "text": "UTM values can be copied, removed or changed. They are campaign attribution labels, not verified identity or proof of a sale. Keep personal information out of tags."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Track a campaign source:\n1. Copy your short URL.\n2. Add ?utm_source=newsletter&utm_medium=email&utm_campaign=spring, or use & if a query string already exists.\n3. Share that tagged URL on the intended channel.\n4. Open it once and allow click processing.\n5. Inspect the link analytics source/campaign information for the same range. Keep personal details out of tags. Visitors need no app; referrer headers can still be missing."
+    }
+  ]
+}

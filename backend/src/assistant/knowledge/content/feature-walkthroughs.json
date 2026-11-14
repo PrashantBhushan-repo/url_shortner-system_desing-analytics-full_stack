@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "feature-walkthroughs",
+  "title": "Steps to use each PBUrls website feature",
+  "summary": "Use this quick feature-by-feature checklist, then ask for a named feature for its complete setup and limitations.",
+  "topics": [
+    "links",
+    "analytics",
+    "settings"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 1,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/HelpPage.jsx",
+      "anchor": "const guides"
+    },
+    {
+      "path": "frontend/src/routes/navigation.js",
+      "anchor": "SETTINGS_ROUTES"
+    }
+  ],
+  "sections": [
+    {
+      "id": "links-and-reports",
+      "text": "Steps for the main features:\n1. Short links: sign in > Links > open the create form > paste the full destination > create > copy and test. Optional alias, expiry or password settings depend on plan access.\n2. Manage links: Links > search/filter > check the intended link > edit supported fields or deactivate > verify the result.\n3. QR: find a link > open its QR customizer > choose a readable design > download > scan and test.\n4. Analytics: share/open the short link > allow click processing > open that link’s Analytics > select a range > compare reports.\n5. Campaign labels: add utm_source, utm_medium and utm_campaign to the shared short URL > share > inspect source/campaign analytics.\n6. Exports: choose the link/range > Download image > full report or section > review the PNG before sharing; use CSV if eligible.\n7. Destination time: enable tracking in link Analytics > install the shown script on a site you control > start after consent > visit through the tracked link > inspect measurements."
+    },
+    {
+      "id": "account-and-business",
+      "text": "Steps for account and business features:\n8. Profile and password settings: Settings > Profile or Password > edit supported fields > save; complete required verification. Appearance changes the theme separately.\n9. Security: Settings > Sessions & security > revoke unfamiliar sessions. In Two-factor authentication, set up an authenticator > verify a code > save backup codes privately.\n10. Domains: Settings > Custom domains > add hostname > copy the displayed DNS records to your provider > verify > wait for HTTPS-ready state > select it for a new link.\n11. Teams: Settings > Team members > create a team if needed > invite with permitted owner/admin access > review members and roles.\n12. API access: Settings > API keys > create a labeled key > save it privately in the client > follow supported authentication.\n13. Webhooks: Settings > Webhooks > set receiver/event/secret > register > verify signatures and real receipt.\n14. MCP: Settings > AI & MCP integration > follow your client’s bridge instructions with a private API key.\n15. Billing: compare plans > review checkout > pay if configured > verify subscription/payment status; inspect eligibility before requesting refunds."
+    },
+    {
+      "id": "limits",
+      "text": "These are navigation checklists, not an instruction to enable every feature. Plan access, ownership, current permissions and deployment configuration still apply. Ask for one feature by name for its full guide. Do not share secrets in chat. The site cannot measure activity on an unrelated destination without its installed consent-based integration."
+    }
+  ]
+}

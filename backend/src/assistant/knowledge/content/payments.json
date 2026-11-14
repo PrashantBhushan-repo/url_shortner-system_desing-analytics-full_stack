@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "payments",
+  "title": "Payments, plan activation and renewal",
+  "summary": "Choose a plan and cycle, review the amount and complete the Razorpay checkout when billing is configured. The backend verifies payment before applying entitlement; closing a checkout window does not prove that payment failed.",
+  "topics": [
+    "billing"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/billing"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/HelpPage.jsx",
+      "anchor": "Renewals are manual"
+    },
+    {
+      "path": "backend/src/services/billing.service.js",
+      "anchor": "razorpay"
+    }
+  ],
+  "sections": [
+    {
+      "id": "checkout",
+      "text": "Choose a plan and cycle, review the amount and complete the Razorpay checkout when billing is configured. The backend verifies payment before applying entitlement; closing a checkout window does not prove that payment failed."
+    },
+    {
+      "id": "pending",
+      "text": "If debited but still pending, check the existing payment status before buying again. Keep the payment reference for support without sharing card details or payment credentials."
+    },
+    {
+      "id": "renewals",
+      "text": "Renewals are manual in the current product flow. Review current plan dates and payment history in Billing rather than assuming an automatic recurring charge. Test-mode transactions do not establish a real paid production charge."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Purchase a plan when checkout is available:\n1. Open Pricing or Billing and choose a plan and billing cycle.\n2. Review the amount before opening Razorpay checkout.\n3. Complete checkout and let the backend verify the payment.\n4. Check Billing for the actual plan/payment status. If debited but pending, inspect that payment before starting another purchase.\n5. Renew manually when needed. Test-mode checkout does not represent a real paid charge."
+    }
+  ]
+}

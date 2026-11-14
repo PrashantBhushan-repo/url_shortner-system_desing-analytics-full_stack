@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { migrateKnowledge } from '../src/assistant/knowledge/migrate.js';
+import { KnowledgeStore } from '../src/assistant/knowledge/store.js';
+import { ingestKnowledge } from '../src/assistant/knowledge/ingest.js';
+import { createKnowledgeRetriever } from '../src/assistant/knowledge/retrieve.js';
+import { embeddingProfile, embeddingInput } from '../src/assistant/knowledge/embeddings.js';
+import { loadApprovedCorpus, compileCorpus, sha256 } from '../src/assistant/knowledge/corpus.js';
+
+test('PostgreSQL 15 + pgvector: versioned ingestion, hybrid search, deletion, rollback and isolation',async t=>{
+  const connection=process.env.ASSISTANT_KNOWLEDGE_TEST_DATABASE_URL;
+  if(!connection) {if(process.env.CI) throw Error('Knowledge test database URL is required in CI'); t.skip('Set explicitly disposable local ASSISTANT_KNOWLEDGE_TEST_DATABASE_URL');return;}
+  const url=new URL(connection);
+  if(!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||!/^\/(?:knowledge_test|[a-z_]+_test)$/.test(url.pathname)) throw Error('Knowledge integration requires a local disposable test database');
+  const admin=new pg.Pool({connectionString:connection,connectionTimeoutMillis:1500,query_timeout:5000,max:1});admin.on('error',()=>{});
+  const name='knowledge_test_'+randomBytes(6).toString('hex');let pool;
+  t.after(async()=>{
+    await pool?.end();
+    try {await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);}finally{await admin.end();}
+  });
+  await admin.query(`CREATE DATABASE ${name}`);url.pathname='/'+name;
+  pool=new pg.Pool({connectionString:url.toString(),connectionTimeoutMillis:1500,query_timeout:15000,max:4});pool.on('error',()=>{});
+  assert.equal((await migrateKnowledge(pool)).changed,true);
+  assert.equal((await migrateKnowledge(pool)).changed,false);
+  const store=new KnowledgeStore(pool), profile=embeddingProfile({provider:'test',model:'synthetic-fixture',dimensions:8});
+  let calls=0;
+  const vector=text=>/domain|cname|dns/i.test(text)?[1,0,0,0,0,0,0,0]:/qr|scan/i.test(text)?[0,1,0,0,0,0,0,0]:[0,0,1,0,0,0,0,0];
+  const embedder={profile,embed:async texts=>{calls+=texts.length;return texts.map(vector);}};
+  const corpus=await loadApprovedCorpus();
+  await pool.query('CREATE TABLE public.application_sentinel(id int PRIMARY KEY, label text NOT NULL)');
+  await pool.query("INSERT INTO public.application_sentinel VALUES(1,'must survive knowledge changes')");
+  // Derived from the corpus so the test keeps working as approved articles are added.
+  const uniqueSections=new Set(corpus.chunks.map(chunk=>sha256(embeddingInput(chunk)))).size;
+  const first=await ingestKnowledge({store,corpus,embedder});assert.equal(first.newEmbeddings,uniqueSections);
+  assert.equal(await store.active(),null);
+  const stagedSearch=createKnowledgeRetriever({store,embedder,releaseId:first.id});
+  assert.ok((await stagedSearch('custom domain DNS')).sections.some(item=>item.articleId==='domains'));
+  assert.equal(await store.active(),null);
+  await store.activate(first.id,null);assert.equal((await store.active()).id,first.id);
+  assert.equal((await ingestKnowledge({store,corpus,embedder})).newEmbeddings,0);assert.equal(calls,uniqueSections+1);
+  const retrieve=createKnowledgeRetriever({store,embedder});
+  const response=await retrieve('custom domain DNS');
+  assert.equal(response.status,'evidence');assert.ok(response.sections.some(item=>item.articleId==='domains'));
+  assert.ok(response.sections.length<=4);assert.ok(response.sections.every(item=>!item.text.includes('must survive')));
+  const injection=await retrieve("' OR 1=1; DROP TABLE public.application_sentinel; --");
+  assert.ok(injection.sections.length<=4);assert.equal((await pool.query('SELECT count(*) FROM public.application_sentinel')).rows[0].count,'1');
+  const nextArticles=structuredClone(corpus.articles).filter(item=>item.id!=='domains');
+  const edited=nextArticles.find(item=>item.id==='qr-tracking');edited.sections[0].text+=' Check contrast after printing.';edited.version++;
+  const next=await ingestKnowledge({store,corpus:compileCorpus(nextArticles),embedder});
+  assert.ok(next.newEmbeddings<uniqueSections);assert.equal((await store.active()).id,first.id);
+  await assert.rejects(store.activate(next.id,null),/changed/);
+  await store.activate(next.id,first.id);
+  assert.ok(!(await retrieve('custom domain DNS')).sections.some(item=>item.articleId==='domains'));
+  await store.activate(first.id,next.id);assert.ok((await retrieve('custom domain DNS')).sections.some(item=>item.articleId==='domains'));
+  await assert.rejects(store.purge(first.id),/active/);
+  await store.activate(next.id,first.id);await store.purge(first.id);assert.equal(await store.release(first.id),null);
+  const current=(await store.active()).id;
+  const fresh=structuredClone(nextArticles);fresh[0].version++;fresh[0].sections[0].text+=' Another reviewed clarification.';
+  await assert.rejects(ingestKnowledge({store,corpus:compileCorpus(fresh),embedder:{profile,embed:async()=>{throw Error('provider down');}}}),/provider down/);
+  assert.equal((await store.active()).id,current);
+  const staged=await ingestKnowledge({store,corpus,embedder});
+  const race=await Promise.allSettled([store.activate(staged.id,current),store.activate(staged.id,current)]);
+  assert.equal(race.filter(item=>item.status==='fulfilled').length,1);
+  assert.equal(race.filter(item=>item.status==='rejected').length,1);
+  const wrong=createKnowledgeRetriever({store,embedder:{profile:embeddingProfile({...profile,revision:'other'}),embed:async()=>{throw Error('should not call');}}});
+  await assert.rejects(wrong('domain'),/profile/);
+  const badId='a'.repeat(64);
+  await assert.rejects(store.stage({id:badId,corpus,profile,chunks:[{...corpus.chunks[0],embedding:[0]}]}));
+  assert.equal(await store.release(badId),null);
+  assert.equal((await pool.query('SELECT label FROM public.application_sentinel')).rows[0].label,'must survive knowledge changes');
+  const permissions=(await pool.query("SELECT count(*) FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a WHERE n.nspname='assistant_knowledge' AND a.grantee=0")).rows[0];
+  assert.equal(permissions.count,'0');
+});

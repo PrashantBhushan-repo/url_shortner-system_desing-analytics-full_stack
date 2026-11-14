@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "webhooks",
+  "title": "Webhook configuration and delivery limits",
+  "summary": "With webhook access, open Webhooks to register, list or delete a target using the displayed event and secret fields. The current UI offers click.created. Use a receiver you control and keep its secret private.",
+  "topics": [
+    "integrations"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/settings/webhooks"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/routes/webhook.routes.js",
+      "anchor": "webhooks_allowed"
+    },
+    {
+      "path": "backend/src/controllers/webhook.controller.js",
+      "anchor": "createWebhook"
+    },
+    {
+      "path": "frontend/src/components/settings/WebhookSettings.jsx",
+      "anchor": "click.created"
+    }
+  ],
+  "sections": [
+    {
+      "id": "configuration",
+      "text": "With webhook access, open Webhooks to register, list or delete a target using the displayed event and secret fields. The current UI offers click.created. Use a receiver you control and keep its secret private."
+    },
+    {
+      "id": "limits",
+      "text": "Registration proves configuration was saved; it does not prove delivery. Delivery assurance, automatic retry history, replay and test-delivery controls are not established by this guide. Validate actual receipt at your receiver before relying on it."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Register a webhook receiver:\n1. With webhook access, open Settings > Webhooks.\n2. Enter an HTTPS receiving endpoint you control and select the displayed click.created event.\n3. Generate or enter a private signing secret and save it in the receiving app.\n4. Register the endpoint and verify signatures in your receiver.\n5. Send a real test click and check actual receipt. A saved endpoint alone does not prove delivery or guarantee retries."
+    }
+  ]
+}

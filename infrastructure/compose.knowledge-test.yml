@@ -1,0 +1,17 @@
+# Disposable PostgreSQL 15 pgvector test service; never mounts application data.
+name: pburls-knowledge-test
+services:
+  knowledge-db:
+    image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:88164492558c9773a1e17a8305abaca7863e05b3d8bbcdb792774890a2047e06
+    environment:
+      POSTGRES_USER: knowledge_test
+      POSTGRES_PASSWORD: disposable_knowledge_test
+      POSTGRES_DB: knowledge_test
+    ports: ['127.0.0.1:55435:5432']
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U knowledge_test -d knowledge_test]
+      interval: 2s
+      timeout: 2s
+      retries: 30

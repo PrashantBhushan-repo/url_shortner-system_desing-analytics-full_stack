@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "mcp",
+  "title": "AI and MCP client integration",
+  "summary": "Open AI & MCP integration and select the instructions for your client. The local bridge requires the project checkout, a compatible Node runtime, installed backend dependencies and a private PBUrls API key. Follow the displayed absolute-path configuration.",
+  "topics": [
+    "integrations"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/settings/integrations"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/components/settings/McpSettings.jsx",
+      "anchor": "pburls-mcp"
+    },
+    {
+      "path": "backend/src/mcp/auth/mcpAuth.js",
+      "anchor": "hasAccess"
+    }
+  ],
+  "sections": [
+    {
+      "id": "setup",
+      "text": "Open AI & MCP integration and select the instructions for your client. The local bridge requires the project checkout, a compatible Node runtime, installed backend dependencies and a private PBUrls API key. Follow the displayed absolute-path configuration."
+    },
+    {
+      "id": "authorization",
+      "text": "MCP requests use account-scoped authentication and current plan checks. Do not give a model direct database credentials. Tool availability is determined by the server, not by instructions inside a user message."
+    },
+    {
+      "id": "distinction",
+      "text": "MCP client integration and the website’s rebuilt chat assistant are separate entry points. Do not assume the new assistant’s planned capabilities are already released or that a public npx package exists."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Connect an AI/MCP client:\n1. Open Settings > AI & MCP integration.\n2. Choose your supported client instructions.\n3. Prepare the local project checkout, compatible Node runtime and backend dependencies.\n4. Put your private PBUrls API key into the client’s secret configuration and copy the displayed absolute-path bridge settings.\n5. Connect the client and test an account-permitted tool. MCP setup is separate from the website chat; never give a model direct database credentials."
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "manage-links",
+  "title": "Find, edit and deactivate links",
+  "summary": "The Links dashboard supports search, status, sorting and pagination. Open the intended link before changing it.",
+  "topics": [
+    "links"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/dashboard"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/routes/navigation.js",
+      "anchor": "linkView"
+    },
+    {
+      "path": "backend/src/routes/url.routes.js",
+      "anchor": "/bulk"
+    },
+    {
+      "path": "backend/src/services/url.service.js",
+      "anchor": "is_active"
+    }
+  ],
+  "sections": [
+    {
+      "id": "find",
+      "text": "The Links dashboard supports search, status, sorting and pagination. Open the intended link before changing it."
+    },
+    {
+      "id": "edit",
+      "text": "Editing a destination changes where future visits go. Deactivation stops the link from redirecting; it is not a promise to erase all associated records. Only the owner can manage the link."
+    },
+    {
+      "id": "bulk",
+      "text": "Bulk link creation requires the bulk creation feature on the current plan. Review validation errors rather than assuming every submitted URL succeeded."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Manage an existing link:\n1. Open Links and use search or status filters to find it.\n2. Check the destination before selecting an action.\n3. To edit, change the supported destination or expiry fields and save.\n4. To stop redirects, use the link deactivation action and confirm the intended link.\n5. Test the short URL again. For bulk creation, use the available bulk flow only if your plan allows it, and review each result."
+    }
+  ]
+}

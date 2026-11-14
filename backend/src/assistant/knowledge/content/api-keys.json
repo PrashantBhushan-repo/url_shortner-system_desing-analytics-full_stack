@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "api-keys",
+  "title": "API keys and access restrictions",
+  "summary": "With an eligible plan, open API keys, create a labeled key and copy the raw key when shown. Store it privately in your client’s secure configuration. You cannot recover a lost raw key from its stored hash; revoke it and create a replacement.",
+  "topics": [
+    "integrations",
+    "security"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/settings/api-keys"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/routes/apiKey.routes.js",
+      "anchor": "api_access"
+    },
+    {
+      "path": "backend/src/controllers/apiKey.controller.js",
+      "anchor": "key_hash"
+    },
+    {
+      "path": "backend/src/mcp/auth/mcpAuth.js",
+      "anchor": "revoked"
+    }
+  ],
+  "sections": [
+    {
+      "id": "setup",
+      "text": "With an eligible plan, open API keys, create a labeled key and copy the raw key when shown. Store it privately in your client’s secure configuration. You cannot recover a lost raw key from its stored hash; revoke it and create a replacement."
+    },
+    {
+      "id": "access",
+      "text": "Keys belong to the issuing account. Revocation and current plan/account checks can deny future access. Follow the integration’s documented authentication format; an API key is not interchangeable with a browser login token for every endpoint."
+    },
+    {
+      "id": "safety",
+      "text": "Do not put keys into public code, screenshots, destination URLs or assistant messages. Revoke a key that may have been exposed."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Connect a client with an API key:\n1. With API access on your plan, open Settings > API keys.\n2. Create a clearly labeled key.\n3. Copy the full key when first shown and store it privately in your client’s secret configuration.\n4. Follow the supported integration authentication format.\n5. Revoke an unused/exposed key. A lost raw key cannot be recovered; create a replacement. Never put it in public code or chat."
+    }
+  ]
+}

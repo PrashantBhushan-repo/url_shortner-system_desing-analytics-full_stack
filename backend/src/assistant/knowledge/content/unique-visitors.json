@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "unique-visitors",
+  "title": "What unique visitors mean",
+  "summary": "The redirect endpoint supplies a visitor cookie. The active worker derives a stable hashed visitor identifier, using a session or IP-and-user-agent fallback when needed. The overview counts distinct non-bot visitor identifiers in the selected link and time range.",
+  "topics": [
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/help"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/controllers/url.controller.js",
+      "anchor": "visitor_id"
+    },
+    {
+      "path": "backend/worker/index.js",
+      "anchor": "getVisitorKey"
+    },
+    {
+      "path": "backend/src/services/analytics.service.js",
+      "anchor": "COUNT(DISTINCT visitor_id)"
+    }
+  ],
+  "sections": [
+    {
+      "id": "method",
+      "text": "The redirect endpoint supplies a visitor cookie. The active worker derives a stable hashed visitor identifier, using a session or IP-and-user-agent fallback when needed. The overview counts distinct non-bot visitor identifiers in the selected link and time range."
+    },
+    {
+      "id": "limits",
+      "text": "Unique visitors are an estimate of distinct browser identities, not verified people. Clearing cookies, private browsing or using another device can count the same person again. Shared browser profiles can combine different people."
+    },
+    {
+      "id": "testing",
+      "text": "For a controlled check, click the same link repeatedly in one browser profile, then in a separate profile, and compare the same date range after worker processing. Do not treat headline totals from different reports as identical definitions."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Test unique visitors:\n1. Open a short link several times using one normal browser profile.\n2. Open it in a separate browser profile.\n3. Allow click processing, then open its Analytics with the same time range.\n4. Compare total clicks with unique human visitors. Repeated visits in one browser identity should not imply a new person each time; cookies, private browsing and device changes affect the estimate."
+    }
+  ]
+}

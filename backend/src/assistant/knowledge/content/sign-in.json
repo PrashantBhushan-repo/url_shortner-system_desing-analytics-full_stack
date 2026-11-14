@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "sign-in",
+  "title": "Sign up, sign in and recover access",
+  "summary": "Use the sign-up or sign-in form and complete any required email or second-factor verification. Social sign-in choices depend on configured providers; the presence of a provider name in documentation does not guarantee it is enabled.",
+  "topics": [
+    "security"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/auth"
+  ],
+  "evidence": [
+    {
+      "path": "backend/src/routes/auth.routes.js",
+      "anchor": "/options"
+    },
+    {
+      "path": "frontend/src/pages/AuthPage.jsx",
+      "anchor": "password"
+    },
+    {
+      "path": "backend/src/controllers/oauth.controller.js",
+      "anchor": "callback"
+    }
+  ],
+  "sections": [
+    {
+      "id": "account",
+      "text": "Use the sign-up or sign-in form and complete any required email or second-factor verification. Social sign-in choices depend on configured providers; the presence of a provider name in documentation does not guarantee it is enabled."
+    },
+    {
+      "id": "recovery",
+      "text": "Use Forgot password for account recovery and follow the verification steps. Never give the assistant a password, one-time code, recovery token or provider secret."
+    },
+    {
+      "id": "oauth",
+      "text": "If social sign-in fails with a redirect mismatch, the site operator must align the provider’s registered callback with the deployed callback. A visitor cannot fix this by changing an account password."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Create an account and sign in:\n1. Open the sign-up page and enter the required account details.\n2. Complete the email verification requested by the site.\n3. Sign in and complete any required one-time or authenticator verification.\n4. Use a social sign-in button only when that provider is shown and configured.\n5. If you forget your password, choose Forgot password and follow recovery. Never share verification codes or passwords in the assistant."
+    }
+  ]
+}

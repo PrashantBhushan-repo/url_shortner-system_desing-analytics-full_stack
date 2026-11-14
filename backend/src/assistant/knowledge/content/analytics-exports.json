@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "analytics-exports",
+  "title": "Download and share analytics",
+  "summary": "Use Download image in the Analytics report to save a PNG of the report or a supported section. The image is a snapshot of the currently displayed data. Review it for sensitive information before sharing.",
+  "topics": [
+    "analytics"
+  ],
+  "audience": "public",
+  "status": "published",
+  "version": 2,
+  "reviewedAt": "2026-11-05",
+  "routes": [
+    "/dashboard"
+  ],
+  "evidence": [
+    {
+      "path": "frontend/src/pages/Analytics.jsx",
+      "anchor": "exportImage"
+    },
+    {
+      "path": "backend/src/routes/analytics.routes.js",
+      "anchor": "csv_export"
+    }
+  ],
+  "sections": [
+    {
+      "id": "images",
+      "text": "Use Download image in the Analytics report to save a PNG of the report or a supported section. The image is a snapshot of the currently displayed data. Review it for sensitive information before sharing."
+    },
+    {
+      "id": "csv",
+      "text": "CSV export requires an eligible plan. Select the intended link and range before exporting. A downloaded report is not a live dashboard and will not update when new clicks arrive."
+    },
+    {
+      "id": "walkthrough",
+      "text": "Download an analytics report:\n1. Open Analytics for the intended link.\n2. Select the range and filters.\n3. Choose Download image and select the full report or an available section.\n4. Review the saved PNG before sharing it.\n5. If your plan includes CSV export, use that export for tabular data. Downloads are snapshots and do not update automatically."
+    }
+  ]
+}
