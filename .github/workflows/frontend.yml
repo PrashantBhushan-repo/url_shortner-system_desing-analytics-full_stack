@@ -24,6 +24,7 @@ jobs:
         working-directory: frontend
         run: |
           node --experimental-test-module-mocks --test src/services/*.test.js src/routes/navigation.test.js src/pages/demo/demoData.test.js
+          node --test test/environment.test.mjs
           npm run test:socket
       - name: Frontend lint (blocking; no errors or warnings)
         working-directory: frontend

@@ -144,7 +144,7 @@ This configuration handles one canonical hostname. Add other hostnames, certific
 
 ### 3. Store private runtime configuration
 
-Prepare a private production env file using `backend/.env.production.example`. Fill in:
+Prepare a private production env file using `.env.example`. Fill in:
 
 - `DOMAIN`, `BASE_URL`, `CLIENT_URL`, and `LETSENCRYPT_EMAIL`.
 - Unique database credentials and matching URL (`db:5432` inside Docker).

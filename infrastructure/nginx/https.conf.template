@@ -18,3 +18,4 @@ server {
     ssl_session_tickets off;
     include /etc/nginx/snippets/pburls-routes.conf;
 }
+include /etc/nginx/custom-domains/*.conf;

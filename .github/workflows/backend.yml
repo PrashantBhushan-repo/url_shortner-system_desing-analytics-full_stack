@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:15-alpine
+        image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:88164492558c9773a1e17a8305abaca7863e05b3d8bbcdb792774890a2047e06
         env:
           POSTGRES_DB: url_shortener_test
           POSTGRES_USER: postgres
@@ -29,6 +29,10 @@ jobs:
       OTEL_SDK_DISABLED: 'true'
       DATABASE_URL: postgresql://postgres:ci_only@127.0.0.1:5432/url_shortener_test
       REDIS_URL: redis://127.0.0.1:6379
+      ASSISTANT_TEST_REDIS_URL: redis://127.0.0.1:6379
+      ASSISTANT_KNOWLEDGE_TEST_DATABASE_URL: postgresql://postgres:ci_only@127.0.0.1:5432/url_shortener_test
+      ASSISTANT_TOOLS_TEST_DATABASE_URL: postgresql://postgres:ci_only@127.0.0.1:5432/url_shortener_test
+      ASSISTANT_GENERATION_TEST_DATABASE_URL: postgresql://postgres:ci_only@127.0.0.1:5432/url_shortener_test
       JWT_SECRET: ci-only-secret-not-used-outside-disposable-tests
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -52,8 +56,11 @@ jobs:
           npm run test:env
           npm run test:demo
           npm run test:auth
+          npm run test:assistant
+          node --experimental-test-module-mocks --test test/accountSettingsPostgres.test.mjs
           node --test test/validation.test.mjs
           node --test test/nativeDevelopment.test.mjs
+          node --test test/geodbValidation.test.mjs
           npm run test:workspace
           npm run test:billing
           npm run test:telemetry

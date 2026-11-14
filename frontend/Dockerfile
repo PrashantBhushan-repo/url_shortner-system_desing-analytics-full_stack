@@ -7,7 +7,7 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --include=dev --no-audit --no-fund
 
 FROM dependencies AS build
-COPY index.html vite.config.js ./
+COPY index.html vite.config.js env.mjs ./
 COPY src ./src
 COPY public ./public
 ARG VITE_API_URL=/api

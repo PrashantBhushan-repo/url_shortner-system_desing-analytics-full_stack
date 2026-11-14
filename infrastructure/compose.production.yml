@@ -81,6 +81,13 @@ services:
       IS_CHILD_WORKER: "true"
       OTEL_SERVICE_NAME: pburls-worker
       METRICS_PORT: "9465"
+      GEOIP_DATABASE_PATH: /var/lib/pburls-geoip/GeoLite2-City.mmdb
+    volumes:
+      - type: bind
+        source: /srv/pburls-data/geoip
+        target: /var/lib/pburls-geoip
+        read_only: true
+        bind: {create_host_path: false}
     healthcheck:
       test: [CMD, node, scripts/healthcheck.mjs, --worker]
       interval: 15s
@@ -107,6 +114,7 @@ services:
     ports: ["80:80", "443:443"]
     volumes:
       - /srv/pburls-data/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - /srv/pburls-data/nginx/domains:/etc/nginx/custom-domains:ro
       - /srv/pburls-data/certificates:/etc/letsencrypt:ro
       - /srv/pburls-data/acme:/var/www/acme:ro
     stop_grace_period: 30s

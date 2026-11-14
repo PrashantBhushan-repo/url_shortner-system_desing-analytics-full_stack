@@ -41,6 +41,8 @@ for folder in postgres redis certificates acme nginx migration-backups; do
   install -d -m 0750 "/srv/pburls-data/$folder"
 done
 chmod 0755 /srv/pburls-data/acme
+install -d -m 0755 /srv/pburls-data/geoip
+install -d -m 0755 /srv/pburls-data/nginx/domains
 if [[ ${OBSERVABILITY_ENABLED:-false} == true ]]; then
   bash "$RELEASE_DIR/infrastructure/scripts/observability.sh" --config-only
 fi

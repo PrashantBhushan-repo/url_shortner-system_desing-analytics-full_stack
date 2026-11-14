@@ -49,6 +49,9 @@ COPY --from=generated --chown=node:node /app/src/generated/prisma ./src/generate
 COPY --chown=node:node worker ./worker
 COPY --chown=node:node bin ./bin
 COPY --chown=node:node scripts/healthcheck.mjs ./scripts/healthcheck.mjs
+COPY --chown=node:node scripts/check-geodb.mjs ./scripts/check-geodb.mjs
+COPY --chown=node:node scripts/validate-geodb.mjs ./scripts/validate-geodb.mjs
+COPY --chown=node:node scripts/custom-domains.mjs ./scripts/custom-domains.mjs
 USER node
 EXPOSE 5000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=3 CMD ["node", "scripts/healthcheck.mjs"]

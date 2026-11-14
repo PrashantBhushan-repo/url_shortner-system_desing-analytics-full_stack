@@ -464,7 +464,7 @@ Use Ctrl+C in each application terminal to stop the native processes. `node infr
 The production service remains opt-in until valid credentials are supplied.
 
 1. Create a Grafana Cloud stack. In **Connections → OpenTelemetry**, obtain the OTLP gateway endpoint, numeric instance ID, and an access-policy token scoped to this stack with `metrics:write`, `logs:write`, and `traces:write`.
-2. Copy `observability.env.example` to a private file. Fill in the Cloud values and a monitoring database password generated with `openssl rand -hex 32`. Store the whole file as an AWS SSM **SecureString** named `/pburls/production/observability-env`, using your configured prefix if different. Do not commit the file or paste credentials into a workflow.
+2. Fill `OTLP_ENDPOINT`, `OTLP_USERNAME`, `OTLP_PASSWORD` and `OBS_POSTGRES_PASSWORD` in root `.env.production`. Use `node infrastructure/scripts/upload-production-env.mjs --dry-run`, then explicitly `--apply` when ready. It places only these monitoring values in the existing `observability-env` SecureString. See [the unified environment guide](../../ENVIRONMENT.md); no separate local observability file is needed.
 3. Add these settings to the existing production **runtime-env** SecureString:
 
    ```dotenv
