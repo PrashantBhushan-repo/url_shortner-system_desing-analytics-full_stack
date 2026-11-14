@@ -37,10 +37,25 @@ export async function getLocationReport(urlId, range, cutoff, options, detail = 
     SELECT COUNT(*) AS clicks, COUNT(DISTINCT visitor_id) FILTER (WHERE NOT is_bot) AS visitors,
       COUNT(*) FILTER (WHERE is_bot) AS bots, COUNT(*) FILTER (WHERE is_qr_scan) AS scans,
       COUNT(DISTINCT (geo_country, geo_state, geo_city)) AS places,
-      COUNT(*) FILTER (WHERE geo_city <> 'Unknown') AS located
+      COUNT(*) FILTER (WHERE geo_city <> 'Unknown') AS located,
+      COUNT(*) FILTER (WHERE geo_country ~ '^[A-Z]{2}$') AS country_located
     FROM locations WHERE (${country}::text IS NULL OR geo_country = ${country})
       AND (${state}::text IS NULL OR geo_state = ${state}) AND (${city}::text IS NULL OR geo_city = ${city})
       AND (strpos(lower(concat_ws(' ', geo_country, geo_state, geo_city)), lower(${search})) > 0 OR geo_country = ANY(${countryMatches}::text[]))
+  `;
+  // The map must aggregate the entire matching period, not the current city page.
+  const countries = detail ? [] : await prisma.$queryRaw`
+    WITH locations AS (
+      SELECT COALESCE(NULLIF(TRIM(country), ''), 'Unknown') AS country,
+        COALESCE(NULLIF(TRIM(state), ''), 'Unknown') AS state,
+        COALESCE(NULLIF(TRIM(city), ''), 'Unknown') AS city
+      FROM "Click" WHERE url_id = ${BigInt(urlId)} AND clicked_at >= ${start} AND clicked_at <= ${end}
+    )
+    SELECT country, COUNT(*) AS clicks FROM locations
+    WHERE (${country}::text IS NULL OR country = ${country})
+      AND (${state}::text IS NULL OR state = ${state}) AND (${city}::text IS NULL OR city = ${city})
+      AND (strpos(lower(concat_ws(' ', country, state, city)), lower(${search})) > 0 OR country = ANY(${countryMatches}::text[]))
+    GROUP BY country ORDER BY clicks DESC, country
   `;
   let rows;
   if (detail) {
@@ -68,5 +83,5 @@ export async function getLocationReport(urlId, range, cutoff, options, detail = 
     `;
     rows = rows.map(row => ({ country: row.country, state: row.state, city: row.city, clicks: Number(row.clicks), uniqueVisitors: Number(row.visitors), lastClick: row.last_click.toISOString() }));
   }
-  return { rows, page, pageSize, totalRows: Number(detail ? summary.clicks : summary.places), totalClicks: Number(summary.clicks), uniqueVisitors: Number(summary.visitors), botClicks: Number(summary.bots), qrScans: Number(summary.scans), locatedClicks: Number(summary.located), period: { start: start.toISOString(), end: end.toISOString() } };
+  return { rows, countries: countries.map(row => ({ country: row.country, clicks: Number(row.clicks) })), page, pageSize, totalRows: Number(detail ? summary.clicks : summary.places), totalClicks: Number(summary.clicks), uniqueVisitors: Number(summary.visitors), botClicks: Number(summary.bots), qrScans: Number(summary.scans), locatedClicks: Number(summary.located), countryLocatedClicks: Number(summary.country_located), period: { start: start.toISOString(), end: end.toISOString() } };
 }

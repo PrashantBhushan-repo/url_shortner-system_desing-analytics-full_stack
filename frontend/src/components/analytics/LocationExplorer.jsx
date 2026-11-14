@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, ChevronRight, Globe2, Loader2,
-  LockKeyhole, Map, MapPin, RefreshCw, Search, X, RotateCcw
+  ArrowLeft, ArrowRight, ChevronRight, Loader2,
+  LockKeyhole, RefreshCw, Search, X, RotateCcw
 } from 'lucide-react';
 import { MapContainer, TileLayer, GeoJSON, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import * as topojson from 'topojson-client';
 import API from '../../services/urlApi';
+import { mapCountryStats } from '../../services/locationReport';
+import { countryName, featureCountryCode } from '../../services/worldCountries';
 
 /* ─── helpers ──────────────────────────────────────────────────── */
-const regions = new Intl.DisplayNames(['en'], { type: 'region' });
-const countryName = code => { try { return /^[A-Z]{2}$/.test(code) ? regions.of(code) : code; } catch { return code; } };
 const number = value => Number(value || 0).toLocaleString();
 const date = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const placeName = place => [place.city, place.state, countryName(place.country)].filter(Boolean).join(', ');
@@ -26,194 +26,7 @@ function getColor(count, max) {
   return MAP_PALETTE[idx];
 }
 
-/* Country code map: TopoJSON uses numeric ISO-3166 codes. We need Alpha-2. */
-/* Bundled as a static lookup (top ~250 countries — covers all real traffic). */
-const ISO_NUM_TO_A2 = {
-  4: 'AF',
-  8: 'AL',
-  12: 'DZ',
-  24: 'AO',
-  32: 'AR',
-  36: 'AU',
-  40: 'AT',
-  50: 'BD',
-  56: 'BE',
-  64: 'BT',
-  68: 'BO',
-  76: 'BR',
-  100: 'BG',
-  116: 'KH',
-  120: 'CM',
-  124: 'CA',
-  144: 'LK',
-  152: 'CL',
-  156: 'CN',
-  170: 'CO',
-  180: 'CD',
-  188: 'CR',
-  191: 'HR',
-  192: 'CU',
-  196: 'CY',
-  203: 'CZ',
-  208: 'DK',
-  214: 'DO',
-  218: 'EC',
-  818: 'EG',
-  222: 'SV',
-  231: 'ET',
-  246: 'FI',
-  250: 'FR',
-  266: 'GA',
-  276: 'DE',
-  288: 'GH',
-  300: 'GR',
-  320: 'GT',
-  324: 'GN',
-  340: 'HN',
-  348: 'HU',
-  356: 'IN',
-  360: 'ID',
-  364: 'IR',
-  368: 'IQ',
-  372: 'IE',
-  376: 'IL',
-  380: 'IT',
-  388: 'JM',
-  392: 'JP',
-  400: 'JO',
-  398: 'KZ',
-  404: 'KE',
-  408: 'KP',
-  410: 'KR',
-  414: 'KW',
-  418: 'LA',
-  422: 'LB',
-  426: 'LS',
-  430: 'LR',
-  434: 'LY',
-  442: 'LU',
-  450: 'MG',
-  484: 'MX',
-  496: 'MN',
-  504: 'MA',
-  508: 'MZ',
-  516: 'NA',
-  524: 'NP',
-  528: 'NL',
-  554: 'NZ',
-  558: 'NI',
-  566: 'NG',
-  578: 'NO',
-  586: 'PK',
-  591: 'PA',
-  598: 'PG',
-  600: 'PY',
-  604: 'PE',
-  608: 'PH',
-  616: 'PL',
-  620: 'PT',
-  630: 'PR',
-  634: 'QA',
-  642: 'RO',
-  643: 'RU',
-  646: 'RW',
-  682: 'SA',
-  686: 'SN',
-  694: 'SL',
-  706: 'SO',
-  710: 'ZA',
-  724: 'ES',
-  729: 'SD',
-  752: 'SE',
-  756: 'CH',
-  760: 'SY',
-  762: 'TJ',
-  764: 'TH',
-  792: 'TR',
-  800: 'UG',
-  804: 'UA',
-  784: 'AE',
-  826: 'GB',
-  840: 'US',
-  858: 'UY',
-  860: 'UZ',
-  862: 'VE',
-  704: 'VN',
-  887: 'YE',
-  894: 'ZM',
-  716: 'ZW',
-  466: 'ML',
-  478: 'MR',
-  562: 'NE',
-  768: 'TG',
-  204: 'BJ',
-  854: 'BF',
-  174: 'KM',
-  262: 'DJ',
-  232: 'ER',
-  275: 'PS',
-  780: 'TT',
-  44: 'BS',
-  52: 'BB',
-  659: 'KN',
-  662: 'LC',
-  670: 'VC',
-  28: 'AG',
-  212: 'DM',
-  308: 'GD',
-  332: 'HT',
-  533: 'AW',
-  531: 'CW',
-  534: 'SX',
-  474: 'MQ',
-  312: 'GP',
-  254: 'GF',
-  638: 'RE',
-  175: 'YT',
-  178: 'CG',
-  140: 'CF',
-  384: 'CI',
-  70: 'BA',
-  807: 'MK',
-  499: 'ME',
-  688: 'RS',
-  705: 'SI',
-  703: 'SK',
-  233: 'EE',
-  428: 'LV',
-  440: 'LT',
-  112: 'BY',
-  498: 'MD',
-  51: 'AM',
-  31: 'AZ',
-  268: 'GE',
-  417: 'KG',
-  795: 'TM',
-  96: 'BN',
-  458: 'MY',
-  702: 'SG',
-  626: 'TL',
-  512: 'OM',
-  344: 'HK',
-  446: 'MO',
-  158: 'TW',
-  242: 'FJ',
-  882: 'WS',
-  776: 'TO',
-  548: 'VU',
-  90: 'SB',
-  520: 'NR',
-  585: 'PW',
-  580: 'MP',
-  584: 'MH',
-  583: 'FM',
-  316: 'GU',
-  581: 'UM',
-  16: 'AS',
-  612: 'PN',
-  772: 'TK',
-  798: 'TV',
-};
+
 
 /* ─── data hooks ────────────────────────────────────────────────── */
 function useLocationReport(urlId, range, options, detail, refreshKey, enabled = true) {
@@ -247,14 +60,21 @@ function loadWorldGeoJson() {
     const geo = topojson.feature(topo, topo.objects.countries);
     geoJsonCache = geo;
     return geo;
-  });
+  }).catch(error => { geoJsonPromise = null; throw error; });
   return geoJsonPromise;
 }
 
 function useWorldGeoJson() {
-  const [geo, setGeo] = useState(geoJsonCache);
-  useEffect(() => { if (!geo) loadWorldGeoJson().then(setGeo).catch(() => {}); }, [geo]);
-  return geo;
+  const [result, setResult] = useState({ geo: geoJsonCache, error: '' });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    loadWorldGeoJson().then(geo => { if (current) setResult({ geo, error: '' }); }).catch(() => {
+      if (current) setResult({ geo: null, error: 'The world map could not be loaded. Your location table is still available.' });
+    });
+    return () => { current = false; };
+  }, [attempt]);
+  return { ...result, retry: () => { setResult({ geo: null, error: '' }); setAttempt(value => value + 1); } };
 }
 
 /* ─── Map reset control ─────────────────────────────────────────── */
@@ -280,28 +100,17 @@ function MapResetButton({ onReset }) {
 
 /* ─── Choropleth world map ───────────────────────────────────────── */
 function WorldMap({ clickData, activeCountry, onCountryClick, loading }) {
-  const geo = useWorldGeoJson();
+  const { geo, error: mapError, retry: retryMap } = useWorldGeoJson();
   const [tooltip, setTooltip] = useState(null); // { x, y, country, clicks, pct }
   const mapRef = useRef(null);
 
   /* Build lookup: Alpha-2 → { clicks, pct } */
-  const countryStats = useMemo(() => {
-    const map = {};
-    if (!clickData?.rows) return map;
-    const total = clickData.rows.reduce((s, r) => s + (r.clicks || 0), 0);
-    for (const row of clickData.rows) {
-      if (row.country && row.country !== 'Unknown') {
-        map[row.country] = { clicks: row.clicks || 0, pct: total ? ((row.clicks / total) * 100).toFixed(1) : '0.0' };
-      }
-    }
-    return map;
-  }, [clickData]);
+  const countryStats = useMemo(() => mapCountryStats(clickData), [clickData]);
 
   const maxClicks = useMemo(() => Math.max(1, ...Object.values(countryStats).map(s => s.clicks)), [countryStats]);
 
   const styleFeature = useCallback((feature) => {
-    const numId = String(feature.id);
-    const a2 = ISO_NUM_TO_A2[numId] || ISO_NUM_TO_A2[parseInt(numId)];
+    const a2 = featureCountryCode(feature);
     const stat = a2 ? countryStats[a2] : null;
     const isActive = a2 && activeCountry === a2;
     return {
@@ -314,16 +123,26 @@ function WorldMap({ clickData, activeCountry, onCountryClick, loading }) {
   }, [countryStats, maxClicks, activeCountry]);
 
   const onEachFeature = useCallback((feature, layer) => {
-    const numId = String(feature.id);
-    const a2 = ISO_NUM_TO_A2[numId] || ISO_NUM_TO_A2[parseInt(numId)];
+    const a2 = featureCountryCode(feature);
     const name = a2 ? countryName(a2) : (feature.properties?.name || 'Unknown');
     const stat = a2 ? countryStats[a2] : null;
+    const selectCountry = () => { if (a2) onCountryClick?.(a2); };
 
     layer.on({
+      add: () => {
+        const element = layer.getElement();
+        if (!element || !a2 || !stat?.clicks) return;
+        element.setAttribute('role', 'button');
+        element.setAttribute('tabindex', '0');
+        element.setAttribute('aria-label', `${name}: ${number(stat.clicks)} clicks`);
+        element.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectCountry(); }
+        });
+      },
       mousemove: (e) => {
         setTooltip({
-          x: e.originalEvent.offsetX,
-          y: e.originalEvent.offsetY,
+          x: Math.max(0, Math.min(e.containerPoint.x, (mapRef.current?.clientWidth || 240) - 180)),
+          y: Math.max(20, e.containerPoint.y),
           country: name,
           clicks: stat?.clicks || 0,
           pct: stat?.pct || '0.0',
@@ -331,7 +150,7 @@ function WorldMap({ clickData, activeCountry, onCountryClick, loading }) {
         });
       },
       mouseout: () => setTooltip(null),
-      click: () => { if (a2) onCountryClick?.(a2); },
+      click: selectCountry,
     });
   }, [countryStats, onCountryClick]);
 
@@ -343,6 +162,7 @@ function WorldMap({ clickData, activeCountry, onCountryClick, loading }) {
 
   return (
     <div className="loc-map-outer" ref={mapRef}>
+      {mapError && <div className="ws-notice ws-error" role="alert">{mapError}<button type="button" onClick={retryMap}>Retry map</button></div>}
       {loading && (
         <div className="loc-map-loading" aria-live="polite">
           <Loader2 size={22} className="ws-spin" />
@@ -359,7 +179,7 @@ function WorldMap({ clickData, activeCountry, onCountryClick, loading }) {
           {tooltip.hasData ? (
             <>
               <span>{number(tooltip.clicks)} clicks</span>
-              <span className="loc-tip-pct">{tooltip.pct}% of total</span>
+              <span className="loc-tip-pct">{tooltip.pct}% of matching clicks</span>
             </>
           ) : (
             <span className="loc-tip-nodata">No clicks in this period</span>
@@ -373,7 +193,7 @@ function WorldMap({ clickData, activeCountry, onCountryClick, loading }) {
         maxZoom={6}
         style={{ height: '100%', width: '100%', borderRadius: '10px', background: 'var(--ws-soft)' }}
         zoomControl={true}
-        attributionControl={false}
+        attributionControl={true}
         scrollWheelZoom={false}
         worldCopyJump={true}
       >
@@ -391,7 +211,7 @@ function WorldMap({ clickData, activeCountry, onCountryClick, loading }) {
             onEachFeature={onEachFeature}
           />
         )}
-        {!geo && (
+        {!geo && !mapError && (
           <div className="loc-map-loading">
             <Loader2 size={18} className="ws-spin" />
           </div>
@@ -445,7 +265,7 @@ function CityDetail({ place, urlId, range, onClose, refreshKey }) {
         <div>
           <span className="ws-eyebrow">LOCATION / CLICK ACTIVITY</span>
           <h2 id="city-detail-title">{place.city === 'Unknown' ? 'Unresolved location' : place.city}</h2>
-          <p><MapPin size={14} />{placeName(place)}</p>
+          <p>{placeName(place)}</p>
         </div>
         <div className="ws-location-detail-actions">
           <button type="button" className="ws-icon-button" aria-label="Refresh city activity" disabled={loading} onClick={() => setRetry(v => v + 1)}><RefreshCw size={16} className={loading ? 'ws-spin' : ''} /></button>
@@ -470,7 +290,7 @@ function CityDetail({ place, urlId, range, onClose, refreshKey }) {
               <span>Newest first · {range === '24h' ? 'Last 24 hours' : range === '7d' ? 'Last 7 days' : 'Last 30 days'}</span>
             </div>
             {!data.rows.length ? (
-              <div className="ws-empty"><MapPin /><p>No clicks recorded for this city in this period.</p></div>
+              <div className="ws-empty"><p>No clicks recorded for this city in this period.</p></div>
             ) : (
               <div className="ws-location-table-wrap">
                 <table className="ws-location-table ws-location-events">
@@ -525,6 +345,7 @@ export default function LocationExplorer({ urlId, range, locked, refreshKey }) {
   const handleMapCountryClick = useCallback((a2Code) => {
     if (!a2Code) {
       filter({});
+      setSearch(''); setQuery('');
     } else {
       filter({ country: a2Code });
       setActiveTab('table'); // auto-switch to table to show filtered results
@@ -537,10 +358,10 @@ export default function LocationExplorer({ urlId, range, locked, refreshKey }) {
       <div className="ws-location-heading">
         <div>
           <span className="ws-eyebrow">GEOGRAPHY</span>
-          <h2 id="location-explorer-title"><Globe2 size={22} />Where your clicks come from.</h2>
+          <h2 id="location-explorer-title">Where your clicks come from.</h2>
           <p>Interactive world map and drill-down table. Click any country to filter by region.</p>
         </div>
-        <span className="ws-badge"><MapPin size={12} />IP-based estimate</span>
+        <span className="ws-badge">IP-based estimate</span>
       </div>
 
       {locked ? (
@@ -568,6 +389,13 @@ export default function LocationExplorer({ urlId, range, locked, refreshKey }) {
             </button>
             <span>{data ? `${number(data.locatedClicks)} clicks with city data` : loading ? 'Loading locations…' : 'Location data unavailable'}</span>
           </div>
+          {data && <p className="ws-location-note">{number(data.countryLocatedClicks ?? data.locatedClicks)} of {number(data.totalClicks)} matching clicks have country data; {number(data.locatedClicks)} have city data. Public-IP location is approximate. Local/private IPs remain unknown.</p>}
+          {data && data.totalClicks > 0 && (data.countryLocatedClicks ?? data.locatedClicks) === 0 && !query && !scope.country && (
+            <div className="ws-notice" role="status">
+              These clicks have no resolved country. Opening a localhost link records a local IP, which has no geographic location. To test real location capture, open the deployed short link from another device or network. Public IPs can also remain unresolved; check the worker’s GeoIP database and trusted proxy configuration if production clicks stay unknown.
+            </div>
+          )}
+          {error && activeTab === 'map' && <div className="ws-notice ws-error" role="alert">{error}<button type="button" onClick={() => setRetry(value => value + 1)}>Retry locations</button></div>}
 
           {/* Tab switcher: Map / Table */}
           <div className="loc-tab-bar" role="tablist" aria-label="Location view">
@@ -578,7 +406,7 @@ export default function LocationExplorer({ urlId, range, locked, refreshKey }) {
               onClick={() => setActiveTab('map')}
               id="tab-map"
             >
-              <Map size={14} />World Map
+              World Map
             </button>
             <button
               role="tab"
@@ -587,13 +415,13 @@ export default function LocationExplorer({ urlId, range, locked, refreshKey }) {
               onClick={() => setActiveTab('table')}
               id="tab-table"
             >
-              <Globe2 size={14} />Location Table
+              Location Table
             </button>
           </div>
 
           {/* Breadcrumb filter */}
           <div className="ws-location-breadcrumb" aria-label="Location filters">
-            <button type="button" onClick={() => filter({})}>All locations</button>
+            <button type="button" onClick={() => { filter({}); setSearch(''); setQuery(''); }}>All locations</button>
             {scope.country && (
               <>
                 <ChevronRight size={12} />
@@ -619,7 +447,7 @@ export default function LocationExplorer({ urlId, range, locked, refreshKey }) {
           </div>
 
           {/* Map panel */}
-          {activeTab === 'map' && (
+          {activeTab === 'map' && !error && (
             <div className="loc-map-panel">
               <WorldMap
                 clickData={data}
@@ -643,7 +471,6 @@ export default function LocationExplorer({ urlId, range, locked, refreshKey }) {
                 </div>
               ) : !data?.rows.length ? (
                 <div className="ws-empty">
-                  <MapPin size={26} />
                   <h3>No locations to display.</h3>
                   <p>{query || scope.country ? 'Try another search or clear the location filters.' : 'Locations will appear when public-IP clicks are processed. Local and unresolved traffic stays unknown.'}</p>
                   {(query || scope.country) && (
