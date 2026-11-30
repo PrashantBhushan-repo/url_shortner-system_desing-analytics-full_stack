@@ -38,6 +38,56 @@ export const databaseDuration = new client.Histogram({
 });
 export const pgPoolConnections = new client.Gauge({ name: 'pburls_pg_pool_connections', help: 'Node pg pool connections or pending requests; excludes Prisma engine pools', labelNames: ['state'], registers: [metricsRegistry] });
 
+// ── Prisma engine pool (the main API/worker database pool) ──────────────────
+// Prisma's own pool is invisible to the pg-pool gauge above. These come from
+// prisma.$metrics (preview feature "metrics"). busy == open means every
+// connection is in use and queries are queueing for a free one.
+export const prismaPoolConnections = new client.Gauge({
+  name: 'pburls_prisma_pool_connections', help: 'Prisma engine pool connections by state (open, busy, idle)',
+  labelNames: ['client', 'state'], registers: [metricsRegistry],
+});
+export const prismaActiveQueries = new client.Gauge({
+  name: 'pburls_prisma_queries_active', help: 'Queries currently executing in the Prisma engine',
+  labelNames: ['client'], registers: [metricsRegistry],
+});
+export const prismaPoolWaitSum = new client.Counter({
+  name: 'pburls_prisma_pool_wait_seconds_sum', help: 'Cumulative time queries waited for a free Prisma pool connection; rate(sum)/rate(count) is the mean wait',
+  labelNames: ['client'], registers: [metricsRegistry],
+});
+export const prismaPoolWaitCount = new client.Counter({
+  name: 'pburls_prisma_pool_wait_seconds_count', help: 'Number of Prisma pool connection waits observed',
+  labelNames: ['client'], registers: [metricsRegistry],
+});
+export const slowOperationsTotal = new client.Counter({
+  name: 'pburls_slow_operations_total', help: 'Operations over their slow threshold (OBS_SLOW_REQUEST_MS, OBS_SLOW_QUERY_MS)',
+  labelNames: ['kind'], registers: [metricsRegistry],
+});
+
+// ── Redis client side (what the app actually experiences) ───────────────────
+export const redisCommandDuration = new client.Histogram({
+  name: 'pburls_redis_command_duration_seconds', help: 'Client-observed Redis command latency including network and queueing',
+  labelNames: ['client', 'command', 'outcome'], buckets: [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+  registers: [metricsRegistry],
+});
+export const redisConnectionReady = new client.Gauge({
+  name: 'pburls_redis_connection_ready', help: '1 when the named ioredis connection is ready, 0 otherwise',
+  labelNames: ['client'], registers: [metricsRegistry],
+});
+export const redisReconnectsTotal = new client.Counter({
+  name: 'pburls_redis_reconnects_total', help: 'Redis reconnect attempts by client',
+  labelNames: ['client'], registers: [metricsRegistry],
+});
+
+// ── Worker health ───────────────────────────────────────────────────────────
+export const queueStalledTotal = new client.Counter({
+  name: 'pburls_queue_stalled_total', help: 'BullMQ jobs detected as stalled (worker blocked or crashed mid-job)',
+  labelNames: ['queue'], registers: [metricsRegistry],
+});
+export const queueRetriesTotal = new client.Counter({
+  name: 'pburls_queue_job_retries_total', help: 'Job executions that were retries (attemptsMade > 0)',
+  labelNames: ['queue'], registers: [metricsRegistry],
+});
+
 export const businessOperationsTotal = new client.Counter({
   name: "pburls_business_operations_total",
   help: "Total business operations completed",

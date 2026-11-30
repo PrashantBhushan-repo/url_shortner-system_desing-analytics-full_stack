@@ -23,6 +23,8 @@ services:
   db:
     image: ${POSTGRES_IMAGE:?Use an immutable release manifest}
     restart: unless-stopped
+    # Server-side evidence for bottlenecks: statements over 500 ms, lock waits, deadlocks, large temp files.
+    command: [postgres, -c, log_min_duration_statement=500, -c, log_lock_waits=on, -c, deadlock_timeout=1s, -c, 'log_temp_files=10MB', -c, log_checkpoints=on]
     environment:
       POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
       POSTGRES_USER: ${DB_USER:?Set DB_USER}
@@ -45,7 +47,7 @@ services:
   redis:
     image: ${REDIS_IMAGE:?Use an immutable release manifest}
     restart: unless-stopped
-    command: [redis-server, --appendonly, "yes", --appendfsync, everysec, --maxmemory, "${REDIS_MAXMEMORY:-256mb}", --maxmemory-policy, noeviction]
+    command: [redis-server, --appendonly, "yes", --appendfsync, everysec, --maxmemory, "${REDIS_MAXMEMORY:-256mb}", --maxmemory-policy, noeviction, --slowlog-log-slower-than, "10000", --slowlog-max-len, "256", --latency-monitor-threshold, "100"]
     volumes:
       - type: bind
         source: /srv/pburls-data/redis

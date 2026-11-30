@@ -29,6 +29,17 @@ function AdminDashboard() {
   const [traceService, setTraceService] = useState("all");
   const [traceViewer, setTraceViewer] = useState(null);
   const [traceViewerError, setTraceViewerError] = useState('');
+  const [traceIdInput, setTraceIdInput] = useState('');
+  const [traceOpenError, setTraceOpenError] = useState('');
+  const openTrace = async (params) => {
+    setTraceOpenError('');
+    try {
+      const response = await API.get('/admin/observability', { params });
+      window.open(response.data.data.url, '_blank', 'noopener,noreferrer');
+    } catch {
+      setTraceOpenError('Could not build the trace link. Check the trace ID and that Grafana is configured.');
+    }
+  };
   const [reprocessingWebhook, setReprocessingWebhook] = useState('');
   const [decidingApproval, setDecidingApproval] = useState('');
 
@@ -817,72 +828,52 @@ function AdminDashboard() {
 
         {/* Tab Viewports */}
 
-        {/* Distributed Trace Explorer */}
+        {/* Trace lookup: deep links into Grafana Tempo */}
         {activeTab === "traces" && (
           <div className="space-y-6 animate-fade-in">
             <div className="bg-zinc-950 border border-zinc-800 rounded-3xl p-6 md:p-8 shadow-xl text-slate-200">
-              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-                <div>
-                  <div className="flex items-center gap-2 text-[#E50914] font-mono text-xs font-black uppercase tracking-widest">
-                    <Activity className="w-4 h-4" /> Distributed tracing
+              <div className="flex items-center gap-2 text-[#E50914] font-mono text-xs font-black uppercase tracking-widest">
+                <Activity className="w-4 h-4" /> Distributed tracing
+              </div>
+              <h2 className="mt-2 text-2xl font-black text-white">Jump to a request's trace</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
+                Paste a trace ID from a log line or error report, or browse recent traces by service. Links open in Grafana Tempo.
+              </p>
+              {traceViewerError ? <p role="alert" className="mt-5 text-sm text-red-400">{traceViewerError}</p>
+                : !traceViewer ? <p role="status" className="mt-5 text-sm text-slate-400">Loading trace viewer configuration…</p>
+                : !traceViewer.configured ? <p role="status" className="mt-5 text-sm text-slate-400">{traceViewer.message}</p>
+                : <>
+                  <form className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => { event.preventDefault(); openTrace({ traceId: traceIdInput.trim() }); }}>
+                    <label className="flex-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                      Trace ID
+                      <input
+                        value={traceIdInput}
+                        onChange={(event) => setTraceIdInput(event.target.value)}
+                        placeholder="32-character hex trace ID"
+                        spellCheck={false}
+                        className="mt-1.5 block w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 font-mono text-xs text-white outline-none focus:border-[#E50914]"
+                      />
+                    </label>
+                    <button type="submit" disabled={!/^[0-9a-f]{32}$/i.test(traceIdInput.trim())} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#E50914] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white transition hover:bg-[#F40B16] disabled:cursor-not-allowed disabled:opacity-40">
+                      Open trace <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
+                  <div className="mt-5 flex flex-wrap items-end gap-3">
+                    <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                      Recent traces by service
+                      <select value={traceService} onChange={(event) => setTraceService(event.target.value)} className="mt-1.5 block min-w-52 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#E50914]">
+                        <option value="all">All Services</option>
+                        <option value="pburls-backend">Backend API</option>
+                        <option value="pburls-worker">Background Worker</option>
+                      </select>
+                    </label>
+                    <button type="button" onClick={() => openTrace({ service: traceService })} className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white transition hover:border-zinc-500">
+                      Browse in Grafana <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <h2 className="mt-2 text-2xl font-black text-white">Follow one request across every service</h2>
-                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
-                    A single trace can contain the API request, Redis, PostgreSQL, BullMQ, and worker spans. Use All Services when investigating the complete request path.
-                  </p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
-                  <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
-                    Service filter
-                    <select
-                      value={traceService}
-                      onChange={(event) => setTraceService(event.target.value)}
-                      className="mt-1.5 block min-w-52 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#E50914]"
-                    >
-                      <option value="all">All Services</option>
-                      <option value="pburls-backend">Backend API</option>
-                      <option value="pburls-worker">Background Worker</option>
-                    </select>
-                  </label>
-                  {traceViewer?.configured && <a
-                    href={traceViewer.exploreUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#E50914] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white transition hover:bg-[#F40B16]"
-                  >
-                    Open Grafana Traces <ExternalLink className="w-3.5 h-3.5" />
-                  </a>}
-                </div>
-              </div>
-
-              <div className="mt-5 text-sm text-slate-400">
-                {traceViewerError ? <p role="alert">{traceViewerError}</p> : traceViewer ? traceViewer.configured ? <><p>In Grafana Explore, select the Tempo data source, choose TraceQL, and paste this query. The service selector updates the query below.</p><code className="mt-2 block select-all">{traceService === 'all' ? '{}' : `{ resource.service.name = "${traceService}" }`}</code><p className="mt-2">Grafana must be running locally or accessible in the cloud. Its own login may be required. Sampling can mean some requests have no stored trace.</p></> : <p role="status">{traceViewer.message}</p> : <p role="status">Loading trace viewer configuration…</p>}
-              </div>
-
-              <div className="mt-8 grid grid-cols-1 gap-3 md:grid-cols-5">
-                {[
-                  ["01", "HTTP request", "pburls-backend"],
-                  ["02", "Redis / PostgreSQL", "database spans"],
-                  ["03", "BullMQ publish", "pburls-backend"],
-                  ["04", "BullMQ process", "pburls-worker"],
-                  ["05", "Analytics write", "pburls-worker"],
-                ].map(([step, title, owner], index) => (
-                  <div key={step} className="relative rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-                    <span className="font-mono text-[10px] font-black text-[#E50914]">{step}</span>
-                    <div className="mt-3 text-sm font-bold text-white">{title}</div>
-                    <div className="mt-1 font-mono text-[10px] uppercase tracking-wider text-slate-500">{owner}</div>
-                    {index < 4 && <span className="absolute -right-2 top-1/2 hidden h-px w-4 bg-zinc-700 md:block" />}
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-cyan-500/20 bg-cyan-950/20 p-4 text-xs text-cyan-100 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="font-bold">Investigation rule</div>
-                  <div className="mt-1 text-cyan-200/70">Start with All Services, then follow the same trace ID across backend and worker spans.</div>
-                </div>
-                <code className="rounded-lg bg-black/30 px-3 py-2 font-mono text-[11px] text-cyan-300">trace_id = one request</code>
-              </div>
+                  {traceOpenError && <p role="alert" className="mt-4 text-sm text-red-400">{traceOpenError}</p>}
+                  <p className="mt-5 text-xs text-slate-500">Grafana may ask you to sign in. Sampling means some requests have no stored trace.</p>
+                </>}
             </div>
           </div>
         )}

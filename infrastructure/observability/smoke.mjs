@@ -39,5 +39,5 @@ const provision = spawnSync(process.execPath, ['infrastructure/observability/pro
 });
 assert.equal(provision.status, 0, 'Dashboard and alert provisioning failed');
 const rules = await get('/api/v1/provisioning/alert-rules');
-assert.equal(rules.filter(rule => rule.labels?.application === 'pburls').length, 11);
+assert.equal(rules.filter(rule => rule.labels?.application === 'pburls').length, 21);
 console.log('Metrics, logs, traces, database exporters, dashboards and alert rules verified.');

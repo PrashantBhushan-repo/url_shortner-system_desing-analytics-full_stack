@@ -4,6 +4,7 @@ import { createSocketAuthorization } from "../utils/socketAuthorization.js";
 import { Server } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import Redis from "ioredis";
+import { instrumentRedisClient } from "../telemetry/redis.js";
 import { config } from "./config.js";
 import jwt from "jsonwebtoken";
 
@@ -19,8 +20,10 @@ const redisOptions = {
 export const initSocket = (httpServer) => {
   // Create redis clients for socket.io adapter
   const pubClient = new Redis(config.redisUrl, redisOptions);
+  instrumentRedisClient(pubClient, "socket_pub");
   pubClient.on("error", () => {});
   const subClient = pubClient.duplicate();
+  instrumentRedisClient(subClient, "socket_sub");
   subClient.on("error", () => {});
 
   io = new Server(httpServer, {
@@ -73,6 +76,7 @@ export const initSocket = (httpServer) => {
 
   // Subscribe directly to redis worker pub/sub channel
   const redisSub = new Redis(config.redisUrl, redisOptions);
+  instrumentRedisClient(redisSub, "worker_events");
   redisSub.on("error", () => {});
   redisSub.psubscribe("ws:url:*", (err) => {
     if (err) {

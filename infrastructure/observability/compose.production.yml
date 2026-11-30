@@ -36,6 +36,7 @@ services:
       GOMEMLIMIT: 256MiB
     volumes:
       - ./observability/config.alloy:/etc/alloy/config.alloy:ro
+      - ./observability/postgres-queries.yaml:/etc/alloy/postgres-queries.yaml:ro
       - ./observability/host.alloy:/etc/alloy/host.alloy:ro
       - ./observability/edge.alloy:/etc/alloy/edge.alloy:ro
       - /srv/pburls-data/alloy:/var/lib/alloy

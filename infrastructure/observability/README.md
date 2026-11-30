@@ -444,7 +444,7 @@ Optional: install alert rules locally as well:
 node infrastructure/observability/provision.mjs
 ```
 
-This imports/updates the three dashboards and eleven alert rules. Alerts are visible in **Alerting**. File-provisioned local dashboards are regenerated from the checked-in JSON; edit their generator for durable changes.
+This imports/updates the four dashboards (application, assistant, workers, infrastructure) and sixteen alert rules. Alerts are visible in **Alerting**. File-provisioned local dashboards are regenerated from the checked-in JSON; edit their generator for durable changes.
 
 Useful diagnostics:
 
@@ -501,7 +501,7 @@ To disable collection, set `OBSERVABILITY_ENABLED=false`, deploy again, and stop
 
 ### Tune alerts without adding noise
 
-The same eleven rule identities are updated in place by `provision.mjs`; changing thresholds does not create duplicate alerts. The defaults live in [alert-thresholds.json](alert-thresholds.json), and the queries/annotations in [alert-rules.mjs](alert-rules.mjs). These are initial operating budgets, not values proven by production measurements.
+The same sixteen rule identities are updated in place by `provision.mjs`; changing thresholds does not create duplicate alerts. The defaults live in [alert-thresholds.json](alert-thresholds.json), and the queries/annotations in [alert-rules.mjs](alert-rules.mjs). These are initial operating budgets, not values proven by production measurements.
 
 | Rule | Default behaviour |
 |---|---|
@@ -604,3 +604,17 @@ The runner uses one continuous arrival-rate scenario: the first 10 seconds warm 
 Regenerate dashboards with `node infrastructure/observability/generate-dashboards.mjs`; rerun `provision.mjs` for Cloud after reviewing the changes. Collector/runtime tags are pinned in the Compose files/workflow, and production resolves Alloy to an immutable digest on the runner. Review upstream release/security updates together with these configuration checks.
 
 References: [Grafana's development bundle](https://grafana.com/docs/opentelemetry/docker-lgtm/), [Alloy OTLP exporter](https://grafana.com/docs/alloy/latest/reference/components/otelcol/otelcol.exporter.otlphttp/), [Alloy host exporter](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.unix/), [k6 constant arrival-rate testing](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/), and [OpenTelemetry exporter protocol](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+
+## Finding the bottleneck
+
+Open **PBUrls · Bottleneck triage**. Panels follow a request: (1) API symptom, (2) Node process, (3) Prisma pool and queries, (4) PostgreSQL, (5) Redis, (6) worker. The first saturated resource is the bottleneck.
+
+| Component | Saturation signal | Metric |
+|---|---|---|
+| Node process | event loop lag, CPU, GC | `pburls_nodejs_eventloop_lag_p99_seconds`, `pburls_process_cpu_seconds_total`, `pburls_nodejs_gc_duration_seconds` |
+| Prisma pool | busy equals open, rising wait | `pburls_prisma_pool_connections{state}`, `pburls_prisma_pool_wait_seconds_sum/_count` |
+| PostgreSQL | connections vs max, lock waiters, long or idle-in-transaction sessions, cache hit, seq scans | `pburls_pg_connections_count`, `pburls_pg_limits_max_connections`, `pburls_pg_activity_*`, `pg_stat_*` |
+| Redis | client latency, memory vs maxmemory, rejected connections, slowlog | `pburls_redis_command_duration_seconds`, `redis_memory_used_bytes`, `redis_slowlog_length` |
+| Worker | backlog age, stalled and retried jobs | `pburls_queue_oldest_waiting_created_timestamp_seconds`, `pburls_queue_stalled_total`, `pburls_queue_job_retries_total` |
+
+Logs: requests slower than `OBS_SLOW_REQUEST_MS` (default 1000) and queries slower than `OBS_SLOW_QUERY_MS` (default 500) are always logged with trace ids (`http.request` with `slow:true`, `db.slow_query`). Query text is never logged. PostgreSQL logs statements over 500 ms, lock waits and deadlocks; Redis keeps a slowlog above 10 ms. Prisma pool metrics use the Prisma 6 `metrics` preview feature (run `prisma generate`); it is deprecated and will need replacing when upgrading to Prisma 7.

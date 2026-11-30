@@ -66,6 +66,10 @@ prometheus.scrape "app" {
 prometheus.exporter.postgres "db" {
   data_source_names = ["postgresql://" + encoding.url_encode(sys.env("OBS_POSTGRES_USER")) + ":" + encoding.url_encode(sys.env("OBS_POSTGRES_PASSWORD")) + "@db:5432/" + encoding.url_encode(sys.env("DB_NAME")) + "?sslmode=disable"]
   disable_settings_metrics = true
+  // Beyond the defaults: sessions stuck in transactions, vacuum activity and
+  // process-idle time, plus the connection/lock queries in postgres-queries.yaml.
+  enabled_collectors = ["long_running_transactions", "stat_activity_autovacuum", "process_idle", "postmaster"]
+  custom_queries_config_path = "/etc/alloy/postgres-queries.yaml"
 }
 prometheus.scrape "postgres" {
   job_name = "postgres"

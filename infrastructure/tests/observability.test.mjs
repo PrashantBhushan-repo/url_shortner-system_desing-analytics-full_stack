@@ -110,12 +110,12 @@ test('Grafana provisioning updates its resources idempotently and fails on rejec
   }
   try {
     for (let i = 0; i < 2; i++) { const result = await provision(); assert.equal(result.code, 0, result.output); }
-    assert.equal(dashboards.size, 3); assert.equal(rules.size, 11);
+    assert.equal(dashboards.size, 5); assert.equal(rules.size, 21);
     assert.equal([...dashboards.values()][0].dashboard.templating.list.find(variable => variable.name === 'logs').current.value, 'test-loki');
     assert.ok([...rules.values()].every(rule => rule.data[0].datasourceUid === 'test-prometheus'));
     const updated = await provision('{"redirectP95Seconds":0.5}');
     assert.equal(updated.code, 0, updated.output);
-    assert.equal(rules.size, 11, 'Tuning updates existing rules without duplicate alerts');
+    assert.equal(rules.size, 21, 'Tuning updates existing rules without duplicate alerts');
     assert.equal(rules.get('pburls-redirect-slow-test').data[1].model.expression, '$A > 0.5');
     const before = JSON.stringify([...rules.values()]);
     const invalid = await provision('{"redirectP95Seconds":-1}');

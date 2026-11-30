@@ -1,6 +1,6 @@
 import Redis from "ioredis";
 import { config } from "./config.js";
-import { redisErrorsTotal } from "../telemetry/metrics.js";
+import { instrumentRedisClient } from "../telemetry/redis.js";
 
 let redisClient = null;
 
@@ -13,10 +13,11 @@ export const getRedisClient = () => {
         enableOfflineQueue: true,
         lazyConnect: true,
         retryStrategy: (times) => Math.min(times * 50, 2000),
+        connectionName: "pburls-cache",
       });
+      instrumentRedisClient(redisClient, "cache");
 
-      redisClient.on("error", (err) => {
-        redisErrorsTotal.inc({ client: "ioredis" });
+      redisClient.on("error", () => {
         // Log quietly once or suppress repeating unhandled events when offline
       });
 

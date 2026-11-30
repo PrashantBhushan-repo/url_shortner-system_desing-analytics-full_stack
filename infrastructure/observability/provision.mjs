@@ -43,4 +43,5 @@ for (const [name, title, expr, expression, duration, description] of alertChecks
   const existing = await api(`/api/v1/provisioning/alert-rules/${uid}`);
   await api(`/api/v1/provisioning/alert-rules${existing ? `/${uid}` : ''}`, existing ? 'PUT' : 'POST', rule);
 }
-console.log('PBUrls dashboards and eleven alert rules provisioned. Configure a contact point and notification policy in Grafana to receive notifications.');
+console.log(`PBUrls dashboards and ${alertChecks(environment, thresholds).length} alert rules provisioned.`);
+console.log(' Configure a contact point and notification policy in Grafana to receive notifications.');

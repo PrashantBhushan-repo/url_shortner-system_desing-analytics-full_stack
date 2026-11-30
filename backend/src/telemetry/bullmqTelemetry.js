@@ -1,5 +1,5 @@
 import { trace, context, propagation, SpanKind, SpanStatusCode, ROOT_CONTEXT } from "@opentelemetry/api";
-import { queueJobDuration, queueJobsTotal, queueWaitDuration, queueEndToEnd } from "./metrics.js";
+import { queueJobDuration, queueJobsTotal, queueWaitDuration, queueEndToEnd, queueRetriesTotal } from "./metrics.js";
 import { logger } from './logger.js';
 
 const getTracer = () => trace.getTracer("pburls-bullmq");
@@ -75,6 +75,7 @@ export const wrapWorkerJob = (queueName, processor) => {
           const startedAt = process.hrtime.bigint();
           const wait = Math.max(0, (Date.now() - Number(job.timestamp || Date.now())) / 1000);
           queueWaitDuration.observe({ queue: queueName }, wait);
+          if ((job.attemptsMade || 0) > 0) queueRetriesTotal.inc({ queue: queueName });
           let outcome = "success";
           if (job.data?.urlId) {
             span.setAttribute("url.id", String(job.data.urlId));
@@ -97,7 +98,7 @@ export const wrapWorkerJob = (queueName, processor) => {
             queueJobsTotal.inc({ queue: queueName, outcome });
             queueJobDuration.observe({ queue: queueName }, durationSeconds);
             if (outcome === 'success') queueEndToEnd.observe({ queue: queueName }, wait + durationSeconds);
-            if (outcome === 'failed') logger.error('queue.job.failed', { queue: queueName, outcome, duration_ms: durationSeconds * 1000 });
+            if (outcome === 'failed') logger.error('queue.job.failed', { queue: queueName, outcome, duration_ms: durationSeconds * 1000, job_id: String(job.id || ''), attempts: job.attemptsMade || 0 });
             span.end();
           }
         }

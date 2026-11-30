@@ -3,6 +3,8 @@ services:
     image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:88164492558c9773a1e17a8305abaca7863e05b3d8bbcdb792774890a2047e06
     container_name: pburls_db
     restart: always
+    # Server-side evidence for bottlenecks: statements over 500 ms, lock waits, deadlocks, large temp files.
+    command: [postgres, -c, log_min_duration_statement=1000, -c, log_lock_waits=on, -c, deadlock_timeout=1s, -c, 'log_temp_files=10MB', -c, log_checkpoints=on]
     environment:
       POSTGRES_DB: ${DB_NAME:-url_shortener}
       POSTGRES_USER: ${DB_USER:-postgres}
@@ -21,6 +23,7 @@ services:
     image: redis:alpine
     container_name: pburls_redis
     restart: always
+    command: [redis-server, --slowlog-log-slower-than, "10000", --slowlog-max-len, "256", --latency-monitor-threshold, "100"]
     ports:
       - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     volumes:

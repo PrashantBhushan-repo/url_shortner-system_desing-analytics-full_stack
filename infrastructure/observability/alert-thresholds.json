@@ -7,5 +7,17 @@
   "redirectMinRequests": 100,
   "clickQueueWaitingJobs": 100,
   "clickQueueWaitSeconds": 60,
-  "failedJobs": 1
+  "failedJobs": 1,
+  "assistantErrorRatio": 0.1,
+  "assistantMinRequests": 20,
+  "assistantP95Seconds": 10,
+  "assistantUnknownUsageCalls": 3,
+  "assistantCostMicrosPerHour": 5000000,
+  "assistantNegativeFeedbackRatio": 0.5,
+  "assistantMinFeedback": 10,
+  "dbPoolMeanWaitSeconds": 0.1,
+  "eventLoopLagSeconds": 0.2,
+  "redisMemoryRatio": 0.85,
+  "pgConnectionRatio": 0.8,
+  "stalledJobs": 1
 }

@@ -31,4 +31,4 @@ services:
       OBS_POSTGRES_USER: pburls_monitor
       OBS_POSTGRES_PASSWORD: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       DB_NAME: smoke
-    volumes: ["./observability/config.alloy:/etc/alloy/config.alloy:ro"]
+    volumes: ["./observability/config.alloy:/etc/alloy/config.alloy:ro", "./observability/postgres-queries.yaml:/etc/alloy/postgres-queries.yaml:ro"]
