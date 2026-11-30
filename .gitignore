@@ -99,3 +99,6 @@ backend/data/*.mmdb
 backend/data/*.mmdb.tmp
 /.artifacts/knowledge-updates/
 /.artifacts/environment-backups/
+
+# Local QA screenshots and fixtures (may contain test 2FA backup codes): never commit.
+.artifacts/
