@@ -74,11 +74,13 @@ export function normalizeAssistantResponse(raw) {
     thread: normalizeThreadStatus(raw.thread) };
 }
 
+const MESSAGE_ID = /^[1-9]d{0,17}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function normalizeThreadStatus(thread) {
   if (!thread || typeof thread !== 'object' || !UUID.test(thread.id || '')) return null;
   return { id: thread.id, saved: thread.saved === true, title: text(thread.title, 120) || null,
-    expiresAt: Number.isFinite(Date.parse(thread.expiresAt)) ? thread.expiresAt : null, notFound: thread.reason === 'NOT_FOUND' };
+    expiresAt: Number.isFinite(Date.parse(thread.expiresAt)) ? thread.expiresAt : null, notFound: thread.reason === 'NOT_FOUND',
+    messageId: MESSAGE_ID.test(String(thread.messageId ?? '')) ? String(thread.messageId) : null };
 }
 
 // ── Saved conversation history ────────────────────────────────────────────────
@@ -107,8 +109,9 @@ export async function getAssistantThread(id, { signal } = {}) {
     if (!['user', 'assistant'].includes(item?.role) || typeof item.content !== 'string') return [];
     if (item.role === 'user') return [{ role: 'user', message: text(item.content, 2000), restored: true }];
     try {
+      const savedMessageId = MESSAGE_ID.test(String(item.id ?? '')) ? String(item.id) : null;
       // Saved answers keep text, sources and chips. Live result data is not stored.
-      return [{ role: 'assistant', restored: true, ...normalizeAssistantResponse({ message: item.content, code: item.code || 'SAVED_ANSWER', outcome: item.outcome, success: true, sources: item.sources, suggestions: item.suggestions, tool: item.tool }), suggestions: [] }];
+      return [{ role: 'assistant', restored: true, ...normalizeAssistantResponse({ message: item.content, code: item.code || 'SAVED_ANSWER', outcome: item.outcome, success: true, sources: item.sources, suggestions: item.suggestions, tool: item.tool }), suggestions: [], savedMessageId }];
     } catch { return []; }
   });
   return { ...summary, messages };
@@ -128,11 +131,20 @@ export async function clearAssistantThreads() {
   return Number(data?.data?.deleted) || 0;
 }
 
+export const FEEDBACK_REASONS = [['incorrect', 'Incorrect'], ['incomplete', 'Incomplete'], ['irrelevant', 'Not relevant'], ['outdated', 'Outdated'], ['missing_feature', 'Missing feature'], ['tool_failure', 'Action failed'], ['poor_explanation', 'Hard to follow']];
+
+/** Thumbs on a saved answer. Re-sending changes the same vote (idempotent). */
+export async function submitAssistantFeedback(messageId, rating, reason) {
+  if (!MESSAGE_ID.test(String(messageId)) || !['up', 'down'].includes(rating)) throw Error('Invalid feedback');
+  const { data } = await API.post('/assistant/v2/feedback', { messageId: String(messageId), rating, ...(rating === 'down' && reason ? { reason } : {}) }, { timeout: 10000 });
+  return data?.data ?? null;
+}
+
 export async function assistantCapabilities(signal) {
   const { data } = await API.get('/assistant/v2/capabilities', { signal, timeout: 8000 });
   if (data?.uiVersion !== 2 || typeof data.enabled !== 'boolean') throw Error('Unsupported assistant configuration');
   return { enabled: data.enabled, tools: data.tools === true, knowledge: data.knowledge === true, conversation: data.conversation === true, streaming: data.streaming === true,
-    history: data.history === true, historyRetentionDays: Number.isInteger(data.historyRetentionDays) ? data.historyRetentionDays : null };
+    feedback: data.feedback === true, history: data.history === true, historyRetentionDays: Number.isInteger(data.historyRetentionDays) ? data.historyRetentionDays : null };
 }
 
 // Preserve typed HTTP errors for the UI. Never expose Axios internals or request headers.

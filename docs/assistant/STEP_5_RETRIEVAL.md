@@ -88,6 +88,14 @@ From `backend`, inspect the zero-network plan:
 npm run knowledge -- plan
 ```
 
+After editing help articles, publish them with one command from `backend` (needs `ASSISTANT_KNOWLEDGE_DATABASE_URL` and the provider key in `.env.development`):
+
+```powershell
+npm run knowledge:release
+```
+
+It embeds only changed sections, runs the retrieval quality gate and activates the new release. It prints `current` (nothing to do, exit 0), `activated` (live, exit 0) or `rejected` (gate failed, exit 2, previous release stays active); any unexpected error exits 1. `ASSISTANT_KNOWLEDGE_AUTO_SYNC="true"` (development only) runs the same flow at server start.
+
 Copy `.env.example` to **`.env.development`**, which is ignored by Git. Fill `GEMINI_EMBEDDING_API_KEY` privately when you are ready to make provider calls. Do not paste it in chat. The file is dedicated operator configuration, not automatically loaded by the application.
 
 Prepare the disposable schema after the backup rehearsal:

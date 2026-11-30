@@ -1,3 +1,4 @@
+import { PRIVATE_INPUT_MESSAGE } from '../routing/privateInput.js';
 const questions = {
   featureName: 'Which feature would you like to use: short links, QR codes, analytics, custom domains, account security, API keys, webhooks or another PBUrls feature?',
   link: 'Which short-link code or link ID should I use?',
@@ -21,6 +22,7 @@ export function routingResponse(route, overrides = {}) {
 }
 
 export function simpleResponse(route) {
+  if (route.intent === 'private_input') return routingResponse(route, { code: 'REMOVE_PRIVATE_INPUT', message: PRIVATE_INPUT_MESSAGE });
   if (route.disposition === 'REFUSE') return routingResponse(route, { code: 'UNSUPPORTED_OPERATION', message: 'I cannot perform that operation here. Please use the permitted PBUrls account flows.' });
   if (route.disposition === 'CLARIFY') return clarificationResponse(route);
   const messages = {

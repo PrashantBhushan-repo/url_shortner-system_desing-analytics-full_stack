@@ -100,10 +100,13 @@ In Cursor settings under **Features > MCP Servers > Add New MCP Server**:
 
 Connect any MCP client over SSE:
 ```http
-GET /api/v1/mcp/sse?apiKey=snap_your_api_key_here
+GET /api/v1/mcp/sse
 Host: localhost:5000
 Accept: text/event-stream
+x-api-key: snap_your_api_key_here
 ```
+`Authorization: Bearer snap_your_api_key_here` also works. Keys in the URL (`?apiKey=`) are rejected with 400, because
+URLs are written to proxy and server logs; rotate any key that was ever sent that way.
 
 Post JSON-RPC messages to the returned session endpoint:
 ```http

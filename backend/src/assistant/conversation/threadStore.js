@@ -91,10 +91,12 @@ export class ThreadStore {
         WHERE "AssistantThread".user_id = EXCLUDED.user_id AND "AssistantThread".expires_at > ${now}
         RETURNING id, title, message_count, created_at, updated_at, expires_at`;
       if (!thread) throw new ThreadNotFoundError();
+      let assistantMessageId = null;
       for (const [index, item] of clean.entries()) {
         // Distinct timestamps keep user → assistant order stable within one append.
-        await tx.$executeRaw`INSERT INTO "AssistantMessage" (thread_id, role, content, meta, created_at)
-          VALUES (${threadId}::uuid, ${item.role}, ${item.content}, ${JSON.stringify(item.meta)}::jsonb, ${new Date(now.getTime() + index)})`;
+        const [saved] = await tx.$queryRaw`INSERT INTO "AssistantMessage" (thread_id, role, content, meta, created_at)
+          VALUES (${threadId}::uuid, ${item.role}, ${item.content}, ${JSON.stringify(item.meta)}::jsonb, ${new Date(now.getTime() + index)}) RETURNING id`;
+        if (item.role === 'assistant') assistantMessageId = String(saved.id);
       }
       let count = Number(thread.message_count);
       if (count > this.maxMessages) {
@@ -106,7 +108,7 @@ export class ThreadStore {
       // Keep the newest maxThreads per user.
       await tx.$executeRaw`DELETE FROM "AssistantThread" WHERE user_id = ${userId} AND id IN (
         SELECT id FROM "AssistantThread" WHERE user_id = ${userId} ORDER BY updated_at DESC, id OFFSET ${this.maxThreads})`;
-      return rowThread({ ...thread, message_count: count });
+      return { ...rowThread({ ...thread, message_count: count }), ...(assistantMessageId ? { assistantMessageId } : {}) };
     }, { timeout: 5000, maxWait: 2000 });
   }
 
@@ -139,7 +141,7 @@ export class ThreadStore {
    * Last `turns` messages as model history (user/model), for continuing a
    * thread after its short-lived Redis context has expired. Never throws.
    */
-  async recentTurns(userId, threadId, { turns = 8, maxChars = 500 } = {}) {
+  async recentTurns(userId, threadId, { turns = 20, maxChars = 500 } = {}) {
     if (!userId || !uuid.safeParse(threadId).success) return [];
     try {
       const rows = await this.db.$queryRaw`

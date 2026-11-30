@@ -5,6 +5,7 @@ import { requestLifecycle } from './lifecycle.js';
 import { AssistantGatewayError, sendGatewayError } from './errors.js';
 import { withStageTimings, timed, recordStage, currentTimings, serverTimingHeader, timingSummary } from '../telemetry/stages.js';
 import { logger } from '../../telemetry/logger.js';
+import { feedbackInput } from '../conversation/feedbackStore.js';
 
 function logTiming(context, startedAt, outcome, route) {
   recordStage('total', performance.now() - startedAt, outcome);
@@ -19,7 +20,7 @@ function logTiming(context, startedAt, outcome, route) {
   } catch { /* Telemetry never affects the response. */ }
 }
 
-export function createAssistantGateway({ settings, getAdmission, resolveIdentity, handler, getThreads, capabilities = {} }) {
+export function createAssistantGateway({ settings, getAdmission, resolveIdentity, handler, getThreads, getFeedback, capabilities = {} }) {
   const router = express.Router();
 
   // Public configuration only: no identity, DB, Redis or provider work for discovery.
@@ -29,6 +30,7 @@ export function createAssistantGateway({ settings, getAdmission, resolveIdentity
       knowledge: settings.enabled && capabilities.knowledge === true,
       conversation: settings.enabled && capabilities.conversation === true,
       streaming: settings.enabled && capabilities.streaming === true,
+      ...(getFeedback ? { feedback: settings.enabled } : {}),
       ...(capabilities.history ? { history: settings.enabled && Boolean(getThreads), historyRetentionDays: capabilities.historyRetentionDays } : {}) });
   });
 
@@ -75,6 +77,23 @@ export function createAssistantGateway({ settings, getAdmission, resolveIdentity
     }));
     router.delete('/threads/:threadId', lifecycle, enabled, threadRoute(async ({ req, actor, threads }) => { await threads.remove(actor.userId, req.params.threadId); return { deleted: 1 }; }));
     router.delete('/threads', lifecycle, enabled, threadRoute(async ({ actor, threads }) => ({ deleted: await threads.removeAll(actor.userId) })));
+
+    // Answer feedback (thumbs). Server derives identity; the store only accepts
+    // an assistant message in a live thread owned by that user.
+    if (getFeedback) {
+      router.post('/feedback', lifecycle, enabled, guard, json, threadRoute(async ({ req, actor }) => {
+        const parsed = feedbackInput.safeParse(req.body);
+        if (!parsed.success) throw new AssistantGatewayError('INVALID_REQUEST', 400, 'Provide messageId, rating (up|down) and an optional reason and comment.');
+        let saved;
+        try { saved = await (await getFeedback()).submit(actor.userId, parsed.data); }
+        catch (error) {
+          if (error?.code === 'FEEDBACK_RATE_LIMIT') throw new AssistantGatewayError('FEEDBACK_RATE_LIMIT', 429, 'Too much feedback right now. Please try again later.');
+          throw error;
+        }
+        if (!saved) throw new AssistantGatewayError('MESSAGE_NOT_FOUND', 404, 'This answer does not exist or has expired.');
+        return saved;
+      }));
+    }
   }
 
   // Shared admission: validation → edge limits → identity → actor limits.

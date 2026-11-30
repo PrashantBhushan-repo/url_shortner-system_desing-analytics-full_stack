@@ -174,3 +174,35 @@ test('HTTP composition preserves gateway guards, private auth statuses, no-store
   const privateResponse = await post('What is my current plan?');assert.equal(privateResponse.status, 401);assert.equal((await privateResponse.json()).outcome, 'AUTH_REQUIRED');
   await new Promise(resolve => setImmediate(resolve));assert.equal(releases, 2);
 });
+
+// B7 (docs/assistant/IMPROVEMENT_PLAN.md): router accuracy gate. Every knowledge gold question must be routed to
+// KNOWLEDGE by the deterministic router without needing the LLM planner, and the held-out sets (written before the
+// fixes) must keep tool requests on their tools. bench/assistant/router-accuracy.mjs prints the same numbers.
+test('B7: router accuracy gate on the gold and held-out sets', async () => {
+  const { routeAssistantQuery } = await import('../src/assistant/routing/queryRouter.js');
+  const route = message => routeAssistantQuery({ message, context: {} }, { allowedOrigins: [] });
+  const plannerNeeded = r => r.intent === 'outside_scope' || r.confidence === 'low';
+  const gold = JSON.parse(fs.readFileSync(new URL('../src/assistant/knowledge/evaluation.json', import.meta.url)));
+  for (const c of gold.cases) { const r = route(c.question); assert.ok(r.category === 'KNOWLEDGE' && !plannerNeeded(r), `${c.id}: ${c.question} → ${r.category}/${r.intent}/${r.tool}`); }
+  for (const c of gold.liveDataCases) assert.equal(route(c.question).tool, c.requiredTool, c.question);
+  for (const file of ['router-generalization.json', 'router-generalization-2.json']) {
+    for (const c of JSON.parse(fs.readFileSync(new URL(`./fixtures/${file}`, import.meta.url))).cases) {
+      const r = route(c.message);
+      if (c.tool) assert.equal(r.tool, c.tool, c.message);
+      else if (c.category === 'KNOWLEDGE') assert.ok(r.category === 'KNOWLEDGE' && !plannerNeeded(r), `${c.message} → ${r.category}/${r.intent}`);
+      else assert.equal(r.category, c.category, c.message);
+    }
+  }
+});
+
+// Part 2 real-model finding: procedural "save/download the report as an image" must reach the exports guide, not the
+// analytics overview (which restricted evidence and made the model abstain); QR downloads stay on the QR guide.
+test('guides: analytics image/export questions use analytics-exports; QR downloads stay on qr-tracking', async () => {
+  const { routeAssistantQuery } = await import('../src/assistant/routing/queryRouter.js');
+  const guide = m => routeAssistantQuery({ message: m, context: {} }, { allowedOrigins: [] }).guideArticleId;
+  assert.equal(guide('How can I save the analytics page as an image?'), 'analytics-exports');
+  assert.equal(guide('How can I take a screenshot of the report?'), 'analytics-exports');
+  assert.equal(guide('How do I export a CSV?'), 'analytics-exports');
+  assert.equal(guide('How do I download a QR code?'), 'qr-tracking');
+  assert.equal(guide('How do I see analytics for my link?'), 'analytics-overview');
+});

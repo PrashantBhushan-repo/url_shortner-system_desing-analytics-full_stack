@@ -1,3 +1,4 @@
+import { simulatedProviderEnabled } from './simulatedGemini.js';
 const integer=(env,key,fallback,min,max)=>{
   const value=env[key]??String(fallback);
   if(!/^\d+$/.test(value)||!Number.isSafeInteger(Number(value))||Number(value)<min||Number(value)>max) throw Error(`Invalid ${key}`);
@@ -20,7 +21,11 @@ export function generationSettings(env=process.env) {
     inputRate:integer(env,'ASSISTANT_INPUT_MICROS_PER_MILLION',0,0,1000000000),
     outputRate:integer(env,'ASSISTANT_OUTPUT_MICROS_PER_MILLION',0,0,1000000000),
     embeddingRate:integer(env,'ASSISTANT_EMBEDDING_MICROS_PER_MILLION',0,0,1000000000),
+    // Optional price for prompt-cache hits (A6). 0 = not configured: cached tokens cost the full input rate.
+    cachedInputRate:integer(env,'ASSISTANT_CACHED_INPUT_MICROS_PER_MILLION',0,0,1000000000),
   };
-  if(enabled&&(!(env.GEMINI_GENERATION_API_KEY||env.GEMINI_API_KEY||env.GEMINI_EMBEDDING_API_KEY)||!(env.GEMINI_EMBEDDING_API_KEY||env.GEMINI_API_KEY)||!settings.globalTokens||!settings.globalCost||!settings.actorTokens||!settings.actorCost||!settings.inputRate||!settings.outputRate||!settings.embeddingRate)) throw Error('Explicit provider keys, reviewed rates and global/actor budgets are required before enabling generation');
+  // The simulated provider (load tests) needs no real keys; budgets and rates are still required so accounting runs.
+  const keysNeeded=!simulatedProviderEnabled(env);
+  if(enabled&&((keysNeeded&&!(env.GEMINI_GENERATION_API_KEY||env.GEMINI_API_KEY||env.GEMINI_EMBEDDING_API_KEY))||(keysNeeded&&!(env.GEMINI_EMBEDDING_API_KEY||env.GEMINI_API_KEY))||!settings.globalTokens||!settings.globalCost||!settings.actorTokens||!settings.actorCost||!settings.inputRate||!settings.outputRate||!settings.embeddingRate)) throw Error('Explicit provider keys, reviewed rates and global/actor budgets are required before enabling generation');
   return Object.freeze(settings);
 }

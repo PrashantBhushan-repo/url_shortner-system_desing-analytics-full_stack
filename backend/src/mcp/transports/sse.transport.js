@@ -5,28 +5,47 @@ import { authenticateApiKey } from "../auth/mcpAuth.js";
 // In-memory store for active SSE client sessions
 const activeSessions = new Map();
 
-/**
- * Clean up stale sessions (older than 24 hours)
- */
-setInterval(() => {
-  const now = Date.now();
+// ── Session limits (docs/assistant/IMPROVEMENT_PLAN.md, A9) ───────────────────
+// Before: no cap, so one API key could open sessions until the process ran out of memory, and a session lived
+// 24 h even when unused. Now: per-user and total caps, and idle sessions are closed.
+const intEnv = (name, fallback, min, max) => {
+  const value = Number(process.env[name] ?? fallback);
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value : fallback;
+};
+const MAX_SESSIONS_PER_USER = intEnv("MCP_MAX_SESSIONS_PER_USER", 5, 1, 100);
+const MAX_SESSIONS_TOTAL = intEnv("MCP_MAX_SESSIONS_TOTAL", 500, 1, 100000);
+const IDLE_MS = intEnv("MCP_SESSION_IDLE_MINUTES", 30, 1, 1440) * 60 * 1000;
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const closeSession = (sessionId, session) => {
+  try { session.transport.close(); } catch (_) {}
+  activeSessions.delete(sessionId);
+};
+
+/** Close sessions idle for longer than IDLE_MS or older than 24 h. Exported for tests. */
+export const sweepMcpSessions = (now = Date.now()) => {
   for (const [sessionId, session] of activeSessions.entries()) {
-    if (now - session.createdAt.getTime() > 24 * 60 * 60 * 1000) {
-      try {
-        session.transport.close();
-      } catch (_) {}
-      activeSessions.delete(sessionId);
-    }
+    if (now - session.lastSeenAt > IDLE_MS || now - session.createdAt.getTime() > MAX_AGE_MS) closeSession(sessionId, session);
   }
-}, 60 * 60 * 1000);
+};
+setInterval(() => sweepMcpSessions(), 5 * 60 * 1000).unref?.();
+
+/** Session counts for tests and diagnostics (no ids, no user data). */
+export const mcpSessionStats = () => ({ total: activeSessions.size, limits: { perUser: MAX_SESSIONS_PER_USER, total: MAX_SESSIONS_TOTAL, idleMs: IDLE_MS } });
 
 /**
  * Handle incoming SSE connection request (GET /api/v1/mcp/sse)
  */
 export const handleSseConnection = async (req, res, next) => {
   try {
+    // A9 (owner decision 2026-11-30): headers only. A key in the URL ends up in proxy, load-balancer and browser logs.
+    if (req.query.apiKey) {
+      return res.status(400).json({
+        success: false,
+        error: "API keys in the URL are no longer accepted. Send the key in the x-api-key header (or Authorization: Bearer). Consider rotating any key that was sent in a URL.",
+      });
+    }
     const rawKey =
-      req.query.apiKey ||
       req.headers["x-api-key"] ||
       (req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice(7)
@@ -35,11 +54,23 @@ export const handleSseConnection = async (req, res, next) => {
     if (!rawKey) {
       return res.status(401).json({
         success: false,
-        error: "Missing API Key. Provide ?apiKey=snap_... query param or x-api-key header.",
+        error: "Missing API Key. Send it in the x-api-key header or as Authorization: Bearer snap_...",
       });
     }
 
     const { user } = await authenticateApiKey(rawKey);
+
+    // A9: bounded sessions, checked after authentication so unauthenticated callers learn nothing.
+    let userSessions = 0;
+    for (const session of activeSessions.values()) if (String(session.user?.id) === String(user.id)) userSessions++;
+    if (userSessions >= MAX_SESSIONS_PER_USER) {
+      res.setHeader("Retry-After", "60");
+      return res.status(429).json({ success: false, error: `Too many open MCP sessions for this account (limit ${MAX_SESSIONS_PER_USER}). Close an existing client and retry.` });
+    }
+    if (activeSessions.size >= MAX_SESSIONS_TOTAL) {
+      res.setHeader("Retry-After", "60");
+      return res.status(503).json({ success: false, error: "The MCP gateway is at capacity. Please retry shortly." });
+    }
 
     // Create a new MCP Gateway instance bound to this user context
     const mcpServer = await createMcpServer(user, "sse");
@@ -53,6 +84,7 @@ export const handleSseConnection = async (req, res, next) => {
       mcpServer,
       user,
       createdAt: new Date(),
+      lastSeenAt: Date.now(),
     });
 
     transport.onclose = () => {
@@ -67,9 +99,11 @@ export const handleSseConnection = async (req, res, next) => {
     await mcpServer.connect(transport);
   } catch (err) {
     if (!res.headersSent) {
-      res.status(err.statusCode || 500).json({
+      // A9: only deliberate client errors (auth, plan) carry their message; server faults are generic.
+      const status = err.statusCode || 500;
+      res.status(status).json({
         success: false,
-        error: err.message,
+        error: status < 500 ? err.message : "The MCP gateway could not open a session. Please retry.",
       });
     }
   }
@@ -97,13 +131,14 @@ export const handlePostMessage = async (req, res, next) => {
       });
     }
 
+    session.lastSeenAt = Date.now();
     // Pass parsed body directly to prevent stream re-reading issues
     await session.transport.handlePostMessage(req, res, req.body);
   } catch (err) {
     if (!res.headersSent) {
       res.status(500).json({
         success: false,
-        error: err.message,
+        error: "The MCP message could not be processed. Please retry.",
       });
     }
   }
@@ -124,7 +159,7 @@ export const getMcpServerInfo = (req, res) => {
       info: "/api/v1/mcp/info",
     },
     tools: [
-      { name: "search_knowledge_base", description: "Search official documentation, system architecture, UTM tracking, bot filtering, and FAQs", category: "Knowledge (RAG)" },
+      { name: "search_knowledge_base", description: "Search the reviewed PBUrls help documentation (same source as the website assistant) and live public plan prices", category: "Knowledge (RAG)" },
       { name: "create_short_link", description: "Shorten a long destination URL with custom alias, expiry, and password", category: "URL Actions" },
       { name: "get_url_details", description: "Fetch URL metadata, target destination, and health status", category: "URL Actions" },
       { name: "get_link_analytics", description: "Detailed click telemetry: total/unique/bot clicks, geo, devices, referrers", category: "Analytics" },

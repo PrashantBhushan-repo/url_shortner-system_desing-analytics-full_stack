@@ -19,6 +19,8 @@ export function linkReference(message, selectedLinkId, allowedOrigins = []) {
     new RegExp(String.raw`\b(?:deactivate|disable|delete|remove)\s+(?:link\s+)?${tokenPattern}`, 'i'),
     new RegExp(String.raw`\b(?:update|change|edit)\s+(?:(?:the\s+)?(?:destination|expiry)\s+(?:for|of)\s+)?(?:link\s+)?${tokenPattern}`, 'i'),
     new RegExp(String.raw`\b(?:details|analytics|stats|statistics|qr(?:\s+code)?)\s+${tokenPattern}`, 'i'),
+    // "How many clicks did abc123 get?" (B7)
+    new RegExp(String.raw`\bdid\s+(?:link\s+)?${tokenPattern}\s+(?:get|receive|have)\b`, 'i'),
   ];
   for (const pattern of patterns) {
     const match = message.match(pattern), code = match && (match[1] || match[2] || match[3]);

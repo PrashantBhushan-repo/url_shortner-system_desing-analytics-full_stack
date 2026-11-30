@@ -3,10 +3,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/mcp/createMcpServer.js";
 import { authenticateApiKey } from "../src/mcp/auth/mcpAuth.js";
-import { knowledgeSearchEngine } from "../src/mcp/knowledge/searchEngine.js";
+// A4: MCP searches the approved help corpus (the old hand-written searchEngine/docsRegistry were removed).
+import { searchApprovedKnowledge } from "../src/assistant/knowledge/sharedSearch.js";
 
 
-const TEST_API_KEY = "snap_08334cdba7031a948ed59cfdab4dd54e628ce363f81ae771";
+// Never hard-code a key here: export PBURLS_TEST_API_KEY=snap_... for a test account before running this script.
+const TEST_API_KEY = process.env.PBURLS_TEST_API_KEY;
+if (!TEST_API_KEY) { console.error("Set PBURLS_TEST_API_KEY to a test account API key."); process.exit(1); }
 
 async function runMcpGatewayTests() {
   console.log("==================================================================");
@@ -29,24 +32,20 @@ async function runMcpGatewayTests() {
   // 1. Authenticate & Build Context
   console.log("1. Authenticating API Key & Context Building...");
   const { user } = await authenticateApiKey(TEST_API_KEY);
-  assert(user && user.email === "prashant.coding.org@gmail.com", "API Key SHA-256 Authentication");
+  assert(user && user.id, "API Key SHA-256 Authentication");
 
-  // 2. Test Knowledge Search Engine directly across deep system designs
-  console.log("\n2. Testing Knowledge Engine (RAG) Direct Retrieval...");
-  const botDocs = knowledgeSearchEngine.search("how does bot detection work?");
-  assert(botDocs.length > 0 && botDocs[0].id.startsWith("bot-detection"), "RAG: Bot Detection search match", `Score: ${botDocs[0]?.relevanceScore}`);
-
-  const pricingDocs = knowledgeSearchEngine.search("pricing plans and limits");
-  assert(pricingDocs.length > 0 && pricingDocs[0].id === "pricing-and-limits", "RAG: Pricing Plans search match");
-
-  const domainDocs = knowledgeSearchEngine.search("custom domain dns cname setup", "domains");
-  assert(domainDocs.length > 0 && domainDocs[0].id.startsWith("custom-domains"), "RAG: Custom Domains topic search match");
-
-  const dsaDocs = knowledgeSearchEngine.search("Base62 encoding algorithm complexity");
-  assert(dsaDocs.length > 0 && (dsaDocs[0].id.includes("base62") || dsaDocs[0].id.includes("dsa")), "RAG: Base62 DSA search match", `Found: ${dsaDocs[0]?.title}`);
-
-  const queueDocs = knowledgeSearchEngine.search("BullMQ Redis queue worker telemetry");
-  assert(queueDocs.length > 0 && queueDocs[0].id.includes("analytics-pipeline"), "RAG: BullMQ Queue pipeline match", `Found: ${queueDocs[0]?.title}`);
+  // 2. Approved knowledge search (same corpus as the website assistant)
+  console.log("\n2. Testing approved knowledge search...");
+  const top = async q => (await searchApprovedKnowledge(q, { limit: 3 })).results.map(r => r.articleId);
+  for (const [query, expected] of [
+    ["how does bot detection work?", "devices-bots"],
+    ["pricing plans and limits", "plans-quotas"],
+    ["custom domain dns cname setup", "domains"],
+    ["Base62 encoding algorithm complexity", "create-links"],
+  ]) {
+    const found = await top(query);
+    assert(found[0] === expected, `Search: ${query}`, `Found: ${found.join(", ")}`);
+  }
 
   // 3. Connect in-memory MCP Gateway Client
   console.log("\n3. Booting Enterprise MCP Gateway & Connecting In-Memory Transport...");
@@ -80,7 +79,7 @@ async function runMcpGatewayTests() {
         arguments: { query: "How does Base62 encoding work in PBUrls?" },
       });
       const ragData = JSON.parse(ragRes.content[0].text);
-      assert(ragData.success === true && ragData.found === true && ragData.articles.length > 0, "Tool: search_knowledge_base executed", `Found: ${ragData.count} docs`);
+      assert(ragData.success === true && ragData.found === true && ragData.source === 'approved-help-corpus' && ragData.sections.length > 0, "Tool: search_knowledge_base executed", `Found: ${ragData.count} docs`);
 
       // 6. Tool Call: create_short_link with Idempotency
       console.log("\n6. Invoking Tool: create_short_link (with Idempotency Guard)...");

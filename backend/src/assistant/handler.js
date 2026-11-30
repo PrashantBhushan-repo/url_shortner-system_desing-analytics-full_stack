@@ -1,7 +1,8 @@
 import { routeAssistantQuery } from './routing/queryRouter.js';
 import { allTools, assertToolIdentity, prepareToolCall, toolDefinition } from './tools/registry.js';
 import { routingResponse, simpleResponse, clarificationResponse } from './responses/composeRoutingResponse.js';
-import { toolResultMessage, synthesizeToolResult } from './responses/toolResult.js';
+import { toolResultMessage, synthesizeToolResult, needsNarration } from './responses/toolResult.js';
+import { containsPrivateInput } from './routing/privateInput.js';
 import { AssistantGatewayError } from './gateway/errors.js';
 import { resolveFollowup, nextConversationState } from './conversation/followup.js';
 import { timed } from './telemetry/stages.js';
@@ -48,7 +49,7 @@ export function capabilityMessage({ tools, knowledge }) {
  *   template regardless of this setting.  Any synthesis failure falls back
  *   silently to toolResultMessage() — the user always gets an answer.
  */
-export function createAssistantHandler({ allowedOrigins = [], getExecutor, getKnowledge, getConversation, getLlmClassifier, getToolSynthesizer, getActorHash, getThreads } = {}) {
+export function createAssistantHandler({ allowedOrigins = [], getExecutor, getKnowledge, getConversation, getLlmClassifier, getToolSynthesizer, toolNarrationMode = 'true', getActorHash, getThreads } = {}) {
 
   // ── Routing helper with LLM fallback ───────────────────────────────────────
   // Uses the synchronous regex router first. If the result is outside_scope
@@ -59,7 +60,8 @@ export function createAssistantHandler({ allowedOrigins = [], getExecutor, getKn
     // actions, how-to questions) never go to the LLM. Only unplaced messages
     // and weak keyword-only matches are planned.
     const plannable = syncRoute.intent === 'outside_scope' || syncRoute.confidence === 'low';
-    if (!plannable || !getLlmClassifier) return syncRoute;
+    // B6: a message carrying a credential or e-mail anywhere (URLs included) is never sent to the LLM planner.
+    if (!plannable || !getLlmClassifier || containsPrivateInput(input.message)) return syncRoute;
 
     try {
       const classifier = await getLlmClassifier();
@@ -147,7 +149,8 @@ export function createAssistantHandler({ allowedOrigins = [], getExecutor, getKn
             // READ tools: LLM narration (non-throwing, falls back to template).
             // WRITE tools and confirmation prompts: deterministic template.
             let provider = null;
-            if (getToolSynthesizer && data.status !== 'confirmation_required') {
+            // auto mode decides before fetching the provider, so fact lookups never touch the LLM runtime.
+            if (getToolSynthesizer && data.status !== 'confirmation_required' && !containsPrivateInput(input.message) && (toolNarrationMode !== 'auto' || needsNarration(input.message))) {
               try { provider = await getToolSynthesizer(); } catch { /* non-fatal */ }
             }
             const message = await synthesizeToolResult(
@@ -225,6 +228,8 @@ export function createAssistantHandler({ allowedOrigins = [], getExecutor, getKn
   async function persistToThread({ actor, signal }, original, response) {
     if (!getThreads || actor?.kind !== 'user' || !original.threadId) return response;
     if (signal?.aborted || !persistable(response)) return response;
+    // B6: never store a message that carries a credential or personal e-mail (it was refused, but the text is still secret).
+    if (response.code === 'REMOVE_PRIVATE_INPUT' || containsPrivateInput(original.message)) return response;
     try {
       const threads = await getThreads();
       const saved = await timed('history.persist', () => threads.append({
@@ -234,7 +239,7 @@ export function createAssistantHandler({ allowedOrigins = [], getExecutor, getKn
           { role: 'assistant', content: response.message, meta: messageMeta(response) },
         ],
       }));
-      return saved ? { ...response, thread: { id: saved.id, title: saved.title, expiresAt: saved.expiresAt, saved: true } } : response;
+      return saved ? { ...response, thread: { id: saved.id, title: saved.title, expiresAt: saved.expiresAt, saved: true, ...(saved.assistantMessageId ? { messageId: saved.assistantMessageId } : {}) } } : response;
     } catch (error) {
       return { ...response, thread: { id: original.threadId, saved: false, ...(error?.code === 'THREAD_NOT_FOUND' ? { reason: 'NOT_FOUND' } : {}) } };
     }

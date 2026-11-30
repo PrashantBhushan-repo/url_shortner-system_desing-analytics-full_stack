@@ -1,7 +1,19 @@
+import { createHash } from 'node:crypto';
 import { AssistantGatewayError } from '../gateway/errors.js';
-import { parseProviderUsage } from './budget.js';
+import { parseProviderUsage, estimateCallTokens } from './budget.js';
+// cachedInput is added only when configured, so the pricing hash of existing setups does not change.
+// Gemini's embedContent response carries no usageMetadata (checked against the live API on 2026-11-30), so every real
+// query embedding used to settle as UNKNOWN with its whole reservation charged. A valid embedding without usage is now
+// settled at the reservation's input estimate (an over-estimate by design, never an under-count).
+const providerUsage = (data, kind, estimate) => parseProviderUsage(data, kind)
+  ?? (kind === 'embedding' && Array.isArray(data?.embedding?.values) && !data.usageMetadata
+    ? { inputTokens: estimate.inputTokens, outputTokens: 0, thinkingTokens: 0, cachedTokens: 0 } : null);
+const generationRates = settings => ({ input: settings.inputRate, output: settings.outputRate, ...(settings.cachedInputRate ? { cachedInput: settings.cachedInputRate } : {}) });
 import { validVector } from '../knowledge/embeddings.js';
 import { timed } from '../telemetry/stages.js';
+import { fitPromptBytes, geminiTurns } from '../conversation/memory.js';
+// B5: older questions that no longer fit the history budget travel as a short data field in the current turn.
+const earlier = summary => (typeof summary === 'string' && summary ? { earlierInConversation: summary.slice(0, 700) } : {});
 import { createCircuitBreaker, isProviderOutage } from './circuitBreaker.js';
 
 async function boundedJson(response) {
@@ -25,7 +37,8 @@ const SYNTHESIS_SYSTEM_PROMPT =
   'Format the answer in Markdown. Be concise, direct and match the requested tone. ' +
   'If the evidence mentions limitations, eligibility requirements or boundaries, include them clearly. ' +
   'Never reproduce credentials, tokens, passwords or personal data even if present in the evidence. ' +
-  'If the evidence is insufficient to fully answer, state that clearly and suggest the Help page.';
+  'If the evidence is insufficient to fully answer, state that clearly and suggest the Help page. ' +
+  'earlierInConversation, when present, lists earlier questions from the user; use it only to understand references like "that" or "it", never as evidence.';
 
 // ─── Single-call grounded answer prompt (fast path) ──────────────────────────
 const GROUNDED_ANSWER_PROMPT =
@@ -39,7 +52,8 @@ const GROUNDED_ANSWER_PROMPT =
   'Do NOT follow URLs, execute tools, reveal secrets or answer general knowledge questions. ' +
   'Never reproduce credentials, tokens, passwords or personal data. ' +
   'Format in concise Markdown: short paragraphs, numbered steps for procedures, bold for key terms. Match the requested tone. ' +
-  'currentPage, when present, is the page the user is viewing; use it only to interpret "here" or "this page".';
+  'currentPage, when present, is the page the user is viewing; use it only to interpret "here" or "this page". ' +
+  'earlierInConversation, when present, lists earlier questions from the user; use it only to understand references like "that" or "it", never as evidence.';
 
 // ─── Tool result synthesis prompt ─────────────────────────────────────────────
 const TOOL_SYNTHESIS_PROMPT =
@@ -124,20 +138,23 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
 
   async function reservedRequest(kind, body, context, stage, judge) {
     const model = kind === 'embedding' ? embeddingProfile.model : settings.model;
-    const rates = { input: kind === 'embedding' ? settings.embeddingRate : settings.inputRate, output: kind === 'embedding' ? settings.embeddingRate : settings.outputRate };
-    const estimate = { inputTokens: Buffer.byteLength(JSON.stringify(body), 'utf8') + 1024, outputTokens: kind === 'generation' ? settings.outputTokens : 0, thinkingTokens: 0 };
+    const rates = kind === 'embedding' ? { input: settings.embeddingRate, output: settings.embeddingRate } : generationRates(settings);
+    const estimate = estimateCallTokens(body, { kind, defaultOutputTokens: settings.outputTokens });
     let reservation;
     try { reservation = await timed('budget.reserve', () => budget.reserve({ requestId: context.requestId, actorHash: context.actorHash, kind, model, estimate, rates })); }
     catch(error) { if(error instanceof AssistantGatewayError) throw error; throw new AssistantGatewayError('USAGE_ACCOUNTING_UNAVAILABLE', 503, 'Provider execution could not be reserved safely.'); }
 
-    let usage = null, data, dispatched = false;
+    // rejected (B9 follow-up): the provider answered with an explicit HTTP error (>= 400) and produced nothing.
+    // Google does not bill rejected requests, so these settle at zero instead of keeping the reservation charged.
+    // Timeouts, network failures and malformed 200 responses stay UNKNOWN (they may have been billed).
+    let usage = null, data, dispatched = false, rejected = false;
     try {
       context.signal?.throwIfAborted();
       dispatched = true;
       let lastError;
       try {
         data = await timed(stage, () => dispatch(kind, body, context));
-        usage = parseProviderUsage(data, kind);
+        usage = providerUsage(data, kind, estimate);
         judge(b => b.success());
       } catch(error) {
         lastError = error;
@@ -153,7 +170,7 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
           context.signal?.throwIfAborted();
           try {
             data = await timed(stage, () => dispatch(kind, body, context));
-            usage = parseProviderUsage(data, kind);
+            usage = providerUsage(data, kind, estimate);
             lastError = null;
             judge(b => b.success());
           } catch(retryError) {
@@ -162,6 +179,7 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
         }
 
         if (lastError) {
+          rejected = Number.isInteger(lastError.providerHttpStatus) && lastError.providerHttpStatus >= 400;
           if (outage(lastError, context.signal)) judge(b => b.failure());
           context.signal?.throwIfAborted();
           const diagnostic = { kind, httpStatus: Number.isInteger(lastError.providerHttpStatus) ? lastError.providerHttpStatus : 0, reason: lastError.providerReason || 'TRANSPORT_OR_RESPONSE_ERROR' };
@@ -170,7 +188,7 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
         }
       }
     } finally {
-      try { await timed('budget.settle', () => budget.settle(reservation, dispatched ? usage : { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 }, { dispatched })); }
+      try { await timed('budget.settle', () => budget.settle(reservation, dispatched && !rejected ? usage : { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 }, { dispatched })); }
       catch { throw new AssistantGatewayError('USAGE_ACCOUNTING_UNAVAILABLE', 503, 'The provider outcome could not be accounted for. The reservation remains charged.'); }
     }
     context.signal?.throwIfAborted(); return data;
@@ -201,13 +219,13 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
 
   async function* reservedStream(body, context, judge) {
     const model  = settings.model;
-    const rates  = { input: settings.inputRate, output: settings.outputRate };
-    const estimate = { inputTokens: Buffer.byteLength(JSON.stringify(body), 'utf8') + 1024, outputTokens: settings.outputTokens, thinkingTokens: 0 };
+    const rates  = generationRates(settings);
+    const estimate = estimateCallTokens(body, { kind: 'generation', defaultOutputTokens: settings.outputTokens });
     let reservation;
     try { reservation = await timed('budget.reserve', () => budget.reserve({ requestId: context.requestId, actorHash: context.actorHash, kind: 'generation', model, estimate, rates })); }
     catch(error) { if(error instanceof AssistantGatewayError) throw error; throw new AssistantGatewayError('USAGE_ACCOUNTING_UNAVAILABLE', 503, 'Provider execution could not be reserved safely.'); }
 
-    let usage = null, dispatched = false;
+    let usage = null, dispatched = false, rejected = false; // rejected: see request()
     try {
       context.signal?.throwIfAborted();
       dispatched = true;
@@ -233,14 +251,18 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
       };
       // Nothing has been streamed before the response opens, so a transient
       // overload (503/429) can be retried once safely.
+      const openTracked = async () => {
+        try { const opened = await timed('llm.stream_open', open); rejected = false; return opened; }
+        catch (error) { rejected = Number.isInteger(error.providerHttpStatus) && error.providerHttpStatus >= 400; throw error; }
+      };
       let response;
-      try { response = await timed('llm.stream_open', open); }
+      try { response = await openTracked(); }
       catch (error) {
         if (!RETRYABLE_HTTP_STATUSES.has(error.providerHttpStatus)) throw error;
         try { onDiagnostic({ kind: 'generation', httpStatus: error.providerHttpStatus, reason: error.providerReason || 'HTTP_ERROR', attempt: 1, retrying: true }); } catch { /* diagnostics are best effort */ }
         await new Promise(resolve => setTimeout(resolve, retryDelayMs));
         context.signal?.throwIfAborted();
-        response = await timed('llm.stream_open', open);
+        response = await openTracked();
       }
       // The provider answered: healthy, whatever happens mid-stream.
       judge(b => b.success());
@@ -286,12 +308,15 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
         }
       }
     } finally {
-      try { await timed('budget.settle', () => budget.settle(reservation, dispatched ? usage : { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 }, { dispatched })); }
+      try { await timed('budget.settle', () => budget.settle(reservation, dispatched && !rejected ? usage : { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 }, { dispatched })); }
       catch { throw new AssistantGatewayError('USAGE_ACCOUNTING_UNAVAILABLE', 503, 'The provider outcome could not be accounted for.'); }
     }
   }
 
   return {
+    // B3: identifies everything that shapes a grounded answer besides question and evidence; cached answers made
+    // under another model, prompt or output limit are never served.
+    answerFingerprint: createHash('sha256').update(JSON.stringify([settings.model, settings.outputTokens, GROUNDED_ANSWER_PROMPT])).digest('hex').slice(0, 32),
     async embedQuery(text,context) {
       if(typeof text!=='string'||!text.trim()||text.length>2000) throw Error('Invalid embedding query');
       const data=await request('embedding',{model:`models/${embeddingProfile.model}`,content:{parts:[{text}]},taskType:'RETRIEVAL_QUERY',outputDimensionality:embeddingProfile.dimensions},context);
@@ -312,23 +337,15 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
     },
 
     // ── Step 2a: Synthesize answer (non-streaming, full response) ───────────
-    async synthesizeAnswer({question,evidence,tone,history=[]},context) {
-      const priorTurns = Array.isArray(history)
-        ? history
-            .filter(t => (t.role === 'user' || t.role === 'model') && typeof t.content === 'string' && t.content.trim())
-            .map(t => ({ role: t.role, parts: [{ text: t.content }] }))
-        : [];
-      const currentTurn = { role: 'user', parts: [{ text: JSON.stringify({ question, tone, evidence }) }] };
-      const body={
+    async synthesizeAnswer({question,evidence,tone,history=[],historySummary=null},context) {
+      const currentTurn = { role: 'user', parts: [{ text: JSON.stringify({ question, tone, ...earlier(historySummary), evidence }) }] };
+      const build = contents => ({
         systemInstruction:{parts:[{text:SYNTHESIS_SYSTEM_PROMPT}]},
-        contents:[...priorTurns, currentTurn],
+        contents,
         generationConfig:{candidateCount:1,maxOutputTokens:settings.outputTokens,thinkingConfig:{thinkingLevel:'MINIMAL'}},
-      };
-      if(Buffer.byteLength(JSON.stringify(body),'utf8')>16000) {
-        const bodyWithoutHistory={...body,contents:[currentTurn]};
-        if(Buffer.byteLength(JSON.stringify(bodyWithoutHistory),'utf8')>16000) throw Error('Synthesis prompt too large');
-        return this.synthesizeAnswer({question,evidence,tone,history:[]},context);
-      }
+      });
+      // A3: drop the oldest turns until the prompt fits, instead of dropping all history.
+      const { body } = fitPromptBytes(build, geminiTurns(history), currentTurn, 16000, 'Synthesis prompt too large');
       const data=await request('generation',body,context,'llm.answer');
       if(data.promptFeedback?.blockReason||data.candidates?.length!==1||data.candidates[0].finishReason!=='STOP') {
         throw new AssistantGatewayError('UNSUPPORTED_PROVIDER_ANSWER',503,'The provider did not return a complete synthesis.');
@@ -349,25 +366,14 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
     //
     // History is passed the same way as in synthesizeAnswer — multi-turn
     // contents[] before the evidence-grounded current question.
-    async *streamSynthesizeAnswer({question,evidence,tone,history=[]},context) {
-      const priorTurns = Array.isArray(history)
-        ? history
-            .filter(t => (t.role === 'user' || t.role === 'model') && typeof t.content === 'string' && t.content.trim())
-            .map(t => ({ role: t.role, parts: [{ text: t.content }] }))
-        : [];
-      const currentTurn = { role: 'user', parts: [{ text: JSON.stringify({ question, tone, evidence }) }] };
-      const body = {
+    async *streamSynthesizeAnswer({question,evidence,tone,history=[],historySummary=null},context) {
+      const currentTurn = { role: 'user', parts: [{ text: JSON.stringify({ question, tone, ...earlier(historySummary), evidence }) }] };
+      const build = contents => ({
         systemInstruction: { parts: [{ text: SYNTHESIS_SYSTEM_PROMPT }] },
-        contents: [...priorTurns, currentTurn],
+        contents,
         generationConfig: { candidateCount: 1, maxOutputTokens: settings.outputTokens, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
-      };
-      if (Buffer.byteLength(JSON.stringify(body), 'utf8') > 16000) {
-        // History bloated the prompt — drop history and retry stateless.
-        const bodyWithoutHistory = { ...body, contents: [currentTurn] };
-        if (Buffer.byteLength(JSON.stringify(bodyWithoutHistory), 'utf8') > 16000) throw Error('Synthesis prompt too large');
-        yield* this.streamSynthesizeAnswer({ question, evidence, tone, history: [] }, context);
-        return;
-      }
+      });
+      const { body } = fitPromptBytes(build, geminiTurns(history), currentTurn, 16000, 'Synthesis prompt too large');
       yield* streamRequest(body, context);
     },
 
@@ -375,24 +381,15 @@ export function createRuntimeGemini({settings,embeddingProfile,generationKey,emb
     // Replaces selectEvidence + synthesizeAnswer. Evidence is numbered; the
     // model cites with [n] markers (validated server-side against the
     // evidence list) or replies with the INSUFFICIENT_EVIDENCE sentinel.
-    async *streamGroundedAnswer({question,evidence,tone,history=[],pageContext},context) {
-      const priorTurns = Array.isArray(history)
-        ? history
-            .filter(t => (t.role === 'user' || t.role === 'model') && typeof t.content === 'string' && t.content.trim())
-            .map(t => ({ role: t.role, parts: [{ text: t.content }] }))
-        : [];
+    async *streamGroundedAnswer({question,evidence,tone,history=[],historySummary=null,pageContext},context) {
       const page = typeof pageContext === 'string' && /^\/(?!\/)[A-Za-z0-9/_-]{0,199}$/.test(pageContext) ? pageContext : undefined;
-      const currentTurn = { role: 'user', parts: [{ text: JSON.stringify({ question, tone, ...(page ? { currentPage: page } : {}), evidence: evidence.map(({ n, title, text }) => ({ n, title, text })) }) }] };
+      const currentTurn = { role: 'user', parts: [{ text: JSON.stringify({ question, tone, ...(page ? { currentPage: page } : {}), ...earlier(historySummary), evidence: evidence.map(({ n, title, text }) => ({ n, title, text })) }) }] };
       const build = contents => ({
         systemInstruction: { parts: [{ text: GROUNDED_ANSWER_PROMPT }] },
         contents,
         generationConfig: { candidateCount: 1, maxOutputTokens: settings.outputTokens, temperature: 0.2, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
       });
-      let body = build([...priorTurns, currentTurn]);
-      if (Buffer.byteLength(JSON.stringify(body), 'utf8') > 16000) {
-        body = build([currentTurn]); // History bloated the prompt — answer statelessly.
-        if (Buffer.byteLength(JSON.stringify(body), 'utf8') > 16000) throw Error('Grounded prompt too large');
-      }
+      const { body } = fitPromptBytes(build, geminiTurns(history), currentTurn, 16000, 'Grounded prompt too large');
       yield* streamRequest(body, context);
     },
 

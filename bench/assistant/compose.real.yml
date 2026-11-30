@@ -1,0 +1,18 @@
+# Part 2 quality run (docs/assistant/IMPROVEMENT_PLAN.md): the bench backend with the REAL Gemini provider.
+# Approved by the user 2026-11-30 (free tier, keys from .env.development). Hard caps below stop the run long before
+# any meaningful spend: 1M tokens and 500,000 micros ($0.50) per day, globally and per actor.
+#   docker compose -p pburls-bench -f compose.bench.yml -f compose.bench-obs.yml -f bench/assistant/compose.real.yml \
+#     --env-file .env.development up -d --no-deps --force-recreate backend
+# Switch back to the simulator by recreating the backend without this file.
+services:
+  backend:
+    environment:
+      ASSISTANT_PROVIDER: ""
+      ASSISTANT_SIMULATED_PROVIDER_ACK: ""
+      ASSISTANT_EMBEDDING_REVISION: "1"
+      ASSISTANT_DAILY_TOKEN_BUDGET: "1000000"
+      ASSISTANT_DAILY_COST_MICROS: "500000"
+      ASSISTANT_ACTOR_DAILY_TOKEN_BUDGET: "1000000"
+      ASSISTANT_ACTOR_DAILY_COST_MICROS: "500000"
+      ASSISTANT_ANSWER_CACHE_TTL_SECONDS: "0"
+      ASSISTANT_TOOL_NARRATION: "false"

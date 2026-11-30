@@ -39,8 +39,8 @@ test('assistant scope secret is separate, strong and stable; legacy weak login k
 test('usage includes thinking, integer cost rounds up and incomplete metadata remains unknown',()=>{
   assert.equal(usageCost({inputTokens:1,outputTokens:1,thinkingTokens:1},{input:1,output:1}),1);
   assert.equal(usageCost({inputTokens:20,outputTokens:5,thinkingTokens:3},{input:1000000,output:2000000}),36);
-  assert.deepEqual(parseProviderUsage(response(),'generation'),{inputTokens:20,outputTokens:5,thinkingTokens:3});
-  assert.deepEqual(parseProviderUsage({usageMetadata:{promptTokenCount:20,candidatesTokenCount:5,totalTokenCount:28}},'generation'),{inputTokens:20,outputTokens:5,thinkingTokens:3});
+  assert.deepEqual(parseProviderUsage(response(),'generation'),{inputTokens:20,outputTokens:5,thinkingTokens:3,cachedTokens:0});
+  assert.deepEqual(parseProviderUsage({usageMetadata:{promptTokenCount:20,candidatesTokenCount:5,totalTokenCount:28}},'generation'),{inputTokens:20,outputTokens:5,thinkingTokens:3,cachedTokens:0});
   assert.equal(parseProviderUsage({},'generation'),null);
   assert.equal(parseProviderUsage({usageMetadata:{promptTokenCount:20,candidatesTokenCount:5,totalTokenCount:2}},'generation'),null);
 });
@@ -71,7 +71,9 @@ test('provider diagnostics expose only bounded status enums, never raw error bod
   assert.equal(events[1].httpStatus,429);assert.equal(events[1].reason,'RESOURCE_EXHAUSTED');assert.ok(!events[1].retrying,'final diagnostic must not have retrying flag');
   // Private details must never appear in any diagnostic.
   for(const event of events) assert.ok(!JSON.stringify(event).includes('private-key-and-prompt'),'private message must not leak');
-  assert.equal(budget.settlements[0][1],null);
+  // Owner decision 2026-11-30: an explicit provider rejection (HTTP >= 400, nothing produced) is not billed by Google,
+  // so it settles at zero instead of keeping the reservation charged (timeouts still stay UNKNOWN).
+  assert.deepEqual(budget.settlements[0][1],{inputTokens:0,outputTokens:0,thinkingTokens:0});
 });
 test('no fetch occurs when reservation fails; pre-dispatch cancellation settles zero',async()=>{
   let fetched=0;const provider=makeProvider(async()=>{fetched++;}, {reserve:async()=>{throw Error('private database connection details');}});
@@ -293,23 +295,21 @@ test('HistoryStore: invalid roles are silently rejected',async()=>{
   assert.equal(history[0].content,'Valid turn');
 });
 
-test('HistoryStore: list is trimmed to MAX_TURNS (8) on overflow',async()=>{
+test('HistoryStore: list is trimmed to MAX_TURNS (20) on overflow',async()=>{
   const redis=makeRedisStub();
   const store=new HistoryStore({client:redis});
   const id=randomUUID();
-  // Append 5 exchanges (10 turns), expect only last 8 to survive.
-  for(let i=1;i<=5;i++){
+  // 12 exchanges = 24 entries; the model's share is decided later by the token budget (conversation/memory.js).
+  for(let i=1;i<=12;i++){
     await store.append(id,[
       {role:'user',  content:`Question ${i}`},
       {role:'model', content:`Answer ${i}`},
     ]);
   }
   const history=await store.load(id);
-  assert.equal(history.length,8,'should trim to MAX_TURNS=8');
-  // With 10 entries trimmed to 8, entries 0-1 (Question 1, Answer 1) are dropped.
-  // Remaining: Question 2, Answer 2, Question 3, Answer 3, ... Question 5, Answer 5.
-  assert.equal(history[0].content,'Question 2','oldest surviving entry should be Question 2');
-  assert.equal(history[7].content,'Answer 5','newest entry should be Answer 5');
+  assert.equal(history.length,20,'should trim to MAX_TURNS=20');
+  assert.equal(history[0].content,'Question 3','oldest surviving entry should be Question 3');
+  assert.equal(history[19].content,'Answer 12','newest entry should be Answer 12');
 });
 
 test('HistoryStore: corrupt Redis entries are skipped without throwing',async()=>{
@@ -833,8 +833,10 @@ test('streaming: yields delta chunks then done event from streamSynthesizeAnswer
 
   const deltas = events.filter(e => e.type === 'delta');
   const done   = events.find(e => e.type === 'done');
-  assert.equal(deltas.length, 3, 'must yield one delta per chunk');
-  assert.deepEqual(deltas.map(e => e.text), CHUNKS);
+  // A5: the output redactor may merge small chunks (it holds back a short tail until a word is complete),
+  // so the contract is: streamed, complete, in order.
+  assert.ok(deltas.length >= 1, 'must stream at least one delta');
+  assert.equal(deltas.map(e => e.text).join(''), CHUNKS.join(''));
   assert.ok(done, 'must end with a done event');
   assert.equal(done.code, 'GROUNDED_ANSWER');
   assert.ok(done.sources?.length > 0, 'done must include sources');

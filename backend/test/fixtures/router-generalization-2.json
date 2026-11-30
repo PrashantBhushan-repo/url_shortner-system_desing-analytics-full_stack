@@ -1,0 +1,27 @@
+{
+  "purpose": "B7 second held-out set, written after seeing misses on router-generalization.json and before the follow-up fix, to check that fix honestly.",
+  "cases": [
+    { "message": "Would upgrading my plan reset my click history?", "category": "KNOWLEDGE" },
+    { "message": "Can I pause my subscription for a month?", "category": "KNOWLEDGE" },
+    { "message": "Does my plan include custom domains?", "category": "KNOWLEDGE" },
+    { "message": "My QR code stopped counting scans, what should I check?", "category": "KNOWLEDGE" },
+    { "message": "I lost my phone with the authenticator, how can I sign in?", "category": "KNOWLEDGE" },
+    { "message": "When does a link expire by default?", "category": "KNOWLEDGE" },
+    { "message": "Which browsers are detected in analytics?", "category": "KNOWLEDGE" },
+    { "message": "Are webhooks retried if my server is down?", "category": "KNOWLEDGE" },
+    { "message": "Is there a limit on API requests?", "category": "KNOWLEDGE" },
+    { "message": "Do team members share one quota?", "category": "KNOWLEDGE" },
+
+    { "message": "Is my plan active?", "tool": "getMySubscription" },
+    { "message": "Show my subscription limits", "tool": "getMySubscription" },
+    { "message": "What are my remaining credits?", "tool": "getMySubscription" },
+    { "message": "How many clicks did abc123 get in the last 30 days?", "tool": "getLinkAnalytics" },
+    { "message": "Show stats for link xyz789", "tool": "getLinkAnalytics" },
+    { "message": "Is link qwe456 expired?", "tool": "getLinkDetails" },
+    { "message": "Delete link zz99", "tool": "deactivateLink" },
+    { "message": "List my expired links", "tool": "listMyLinks" },
+
+    { "message": "Tell me a joke", "category": "SIMPLE" },
+    { "message": "Does the moon have water?", "category": "SIMPLE" }
+  ]
+}

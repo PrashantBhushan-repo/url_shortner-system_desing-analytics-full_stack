@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { instrumentRedisClient } from '../telemetry/redis.js';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/config.js';
 import prisma from '../config/prismaClient.js';
@@ -12,14 +13,18 @@ import { createAssistantHandler } from './handler.js';
 import { generationSettings } from './generation/settings.js';
 import { assistantServerSecret } from './gateway/serverSecret.js';
 import { ThreadStore } from './conversation/threadStore.js';
+import { registerSemanticSearch } from './knowledge/sharedSearch.js';
+import { FeedbackStore } from './conversation/feedbackStore.js';
 
 const settings = assistantSettings();
 const generation = generationSettings();
 const toolsFlag = process.env.ASSISTANT_TOOLS_ENABLED || 'false';
 if (!['true', 'false'].includes(toolsFlag)) throw Error('ASSISTANT_TOOLS_ENABLED must be true or false');
+// false: templates only. true: every read-tool answer narrated by the LLM. auto (A7): narrate only questions that ask
+// for interpretation/comparison/advice; fact lookups use the template (no extra LLM call).
 const narrationFlag = process.env.ASSISTANT_TOOL_NARRATION || 'false';
-if (!['true', 'false'].includes(narrationFlag)) throw Error('ASSISTANT_TOOL_NARRATION must be true or false');
-const toolNarration = narrationFlag === 'true';
+if (!['true', 'false', 'auto'].includes(narrationFlag)) throw Error('ASSISTANT_TOOL_NARRATION must be true, false or auto');
+const toolNarration = narrationFlag !== 'false';
 
 // ── Saved conversation history (signed-in users) ─────────────────────────────
 // ASSISTANT_HISTORY_ENABLED (default true) and ASSISTANT_HISTORY_RETENTION_DAYS
@@ -31,6 +36,13 @@ const historyRetentionDays = Number(process.env.ASSISTANT_HISTORY_RETENTION_DAYS
 if (!Number.isInteger(historyRetentionDays) || historyRetentionDays < 1 || historyRetentionDays > 365) throw Error('ASSISTANT_HISTORY_RETENTION_DAYS must be an integer from 1 to 365');
 const threads = settings.enabled && historyFlag === 'true' ? new ThreadStore({ db: prisma, retentionDays: historyRetentionDays }) : null;
 const getThreads = threads ? async () => threads : undefined;
+// Feedback attaches to saved answers, so it follows history. ASSISTANT_FEEDBACK_ENABLED=false turns it off.
+const feedbackFlag = process.env.ASSISTANT_FEEDBACK_ENABLED || 'true';
+if (!['true', 'false'].includes(feedbackFlag)) throw Error('ASSISTANT_FEEDBACK_ENABLED must be true or false');
+const feedbackHourly = Number(process.env.ASSISTANT_FEEDBACK_HOURLY_LIMIT || 60);
+if (!Number.isInteger(feedbackHourly) || feedbackHourly < 1 || feedbackHourly > 1000) throw Error('ASSISTANT_FEEDBACK_HOURLY_LIMIT must be an integer from 1 to 1000');
+const feedback = threads && feedbackFlag === 'true' ? new FeedbackStore({ db: prisma, hourlyLimit: feedbackHourly }) : null;
+const getFeedback = feedback ? async () => feedback : undefined;
 let purgeTimer;
 if (threads && process.env.NODE_ENV !== 'test') {
   const purge = () => { void threads.purgeExpired().catch(() => { /* Retried next hour; expired rows are already hidden. */ }); };
@@ -49,6 +61,7 @@ async function getAdmission() {
       retryStrategy: times => Math.min(times * 200, 1000),
     });
     // Connection failures are represented by safe gateway errors, never credential-bearing logs.
+    instrumentRedisClient(client, 'assistant');
     client.on('error', () => {});
   }
   try { if (client.status === 'wait') await client.connect(); } catch { throw unavailable(); }
@@ -114,7 +127,7 @@ const handler = createAssistantHandler({
   // Deterministic templates + UI cards are instant; LLM narration of READ tool
   // results costs one extra model round trip. Enable with
   // ASSISTANT_TOOL_NARRATION=true. Writes always use exact templates.
-  ...(generation.enabled && toolNarration ? { getToolSynthesizer: async () => (await getGenerationRuntime()).provider } : {}),
+  ...(generation.enabled && toolNarration ? { getToolSynthesizer: async () => (await getGenerationRuntime()).provider, toolNarrationMode: narrationFlag } : {}),
   // Note: conversation history (HistoryStore) is wired directly into
   // createGroundedAnswerer inside runtime.js — it does not flow through
   // handler.js. The historyStore is provisioned once per runtime and shared
@@ -129,8 +142,12 @@ if (settings.enabled && toolsFlag === 'true') {
   recoveryTimer = setInterval(recover, 30000); recoveryTimer.unref(); recover();
 }
 
+// A4: the MCP server's documentation search uses the same approved corpus and, when generation is on, this runtime's
+// hybrid retriever (embedding calls are budget-accounted per user like website questions).
+if (generation.enabled) registerSemanticSearch(async () => { const runtime = await getGenerationRuntime(); return runtime?.retrieve ? { retrieve: runtime.retrieve, scope: runtime.scope } : null; });
+
 export const assistantGateway = createAssistantGateway({
-  settings, getAdmission, resolveIdentity, handler, getThreads,
+  settings, getAdmission, resolveIdentity, handler, getThreads, getFeedback,
   capabilities: {
     tools: toolsFlag === 'true',
     knowledge: generation.enabled,

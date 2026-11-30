@@ -1,0 +1,11 @@
+# B9 fault injection (docs/assistant/IMPROVEMENT_PLAN.md). Overlay for the bench stack only:
+#   ASSISTANT_FAULTS='{"errorRate":0.3,"errorStatus":503}' docker compose -p pburls-bench \
+#     -f compose.bench.yml -f compose.bench-obs.yml -f bench/assistant/compose.faults.yml --env-file .env.development up -d --no-deps backend
+# The simulated provider injects the faults behind the real fetch seam, so retry, circuit breaker, timeouts, budget
+# settlement and the approved-text fallback all run as in production. The answer cache is off so every question
+# reaches the provider.
+services:
+  backend:
+    environment:
+      ASSISTANT_SIMULATED_FAULTS: ${ASSISTANT_FAULTS:-{}}
+      ASSISTANT_ANSWER_CACHE_TTL_SECONDS: "0"

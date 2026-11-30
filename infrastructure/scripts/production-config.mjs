@@ -36,7 +36,9 @@ export function productionPlan(values, { prefix = values.PARAMETER_PREFIX || '/p
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.LETSENCRYPT_EMAIL)) throw Error('Invalid LETSENCRYPT_EMAIL');
   if (values.JWT_SECRET.length < 32) throw Error('JWT_SECRET must contain at least 32 characters');
   if (values.BYPASS_EMAIL_ERROR === 'true') throw Error('BYPASS_EMAIL_ERROR cannot be enabled in production');
-  for (const key of ['ASSISTANT_V2_ENABLED', 'ASSISTANT_TOOLS_ENABLED', 'ASSISTANT_GENERATION_ENABLED', 'ASSISTANT_CONVERSATION_ENABLED', 'OBSERVABILITY_ENABLED']) if (values[key] && !['true', 'false'].includes(values[key])) throw Error(`Invalid ${key}`);
+  // The simulated AI provider is for load tests only (backend/src/assistant/generation/simulatedGemini.js).
+  if (values.ASSISTANT_PROVIDER === 'simulated') throw Error('ASSISTANT_PROVIDER=simulated cannot be used in production');
+  for (const key of ['ASSISTANT_V2_ENABLED', 'ASSISTANT_TOOLS_ENABLED', 'ASSISTANT_GENERATION_ENABLED', 'ASSISTANT_CONVERSATION_ENABLED', 'ASSISTANT_EVAL_ENABLED', 'OBSERVABILITY_ENABLED']) if (values[key] && !['true', 'false'].includes(values[key])) throw Error(`Invalid ${key}`);
   let db, redis; try { db = new URL(values.DATABASE_URL); redis = new URL(values.REDIS_URL); } catch { throw Error('Invalid database or Redis connection'); }
   if (!['postgres:', 'postgresql:'].includes(db.protocol) || !['redis:', 'rediss:'].includes(redis.protocol)) throw Error('Invalid database or Redis protocol');
   if (values.DB_PASSWORD && decodeURIComponent(db.password) !== values.DB_PASSWORD) throw Error('DB_PASSWORD must match DATABASE_URL');
@@ -47,6 +49,9 @@ export function productionPlan(values, { prefix = values.PARAMETER_PREFIX || '/p
   }
   const excluded = key => monitoringKeys.includes(key) || /^(?:MAXMIND_|GHCR_|AWS_|PARAMETER_|DOCKER_|VITE_|DEV_API_|BACKEND_HOST_|FRONTEND_HOST_|DB_HOST_PORT|REDIS_HOST_PORT|BACKEND_ENV_FILE)/.test(key);
   const parameters = [], runtime = Object.fromEntries(Object.entries(values).filter(([key,value]) => value !== '' && !excluded(key)));
+  // Deterministic answer evaluation (worker; no LLM, no cost; reads saved assistant threads within their retention) is
+  // on in production unless the operator sets ASSISTANT_EVAL_ENABLED="false" explicitly (owner decision 2026-11-30).
+  if (!Object.hasOwn(runtime, 'ASSISTANT_EVAL_ENABLED')) runtime.ASSISTANT_EVAL_ENABLED = 'true';
   const suppliedMonitoring = monitoringKeys.filter(key => values[key]);
   if (suppliedMonitoring.length && suppliedMonitoring.length !== monitoringKeys.length) throw Error(`Complete all monitoring settings: ${monitoringKeys.join(', ')}`);
   if (suppliedMonitoring.length) {

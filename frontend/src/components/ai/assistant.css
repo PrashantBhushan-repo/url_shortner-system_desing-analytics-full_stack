@@ -345,3 +345,8 @@ html.dark .assistant-discovery{background:#111a15;color:#e6efe8;border-color:#2a
 .assistant-v2 .assistant-history-search input,.assistant-v2 .assistant-history-rename input{background-color:var(--as-bg)!important;color:var(--as-ink)!important;border-color:var(--as-line)!important}
 .assistant-v2 .assistant-history-search input:focus,.assistant-v2 .assistant-history-rename input:focus{border-color:var(--as-accent)!important;box-shadow:var(--as-ring)!important}
 .assistant-v2 input::placeholder{color:var(--as-muted)!important}
+.assistant-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.assistant-feedback .assistant-icon{min-height:32px;min-width:32px;font-size:14px}
+.assistant-feedback .assistant-icon[aria-pressed="true"]{background:var(--as-chip);border-color:var(--as-line)}
+.assistant-feedback-reasons{display:flex;align-items:center;flex-wrap:wrap;gap:4px;flex-basis:100%;margin-top:4px}
+.assistant-feedback-reasons .assistant-chip[aria-pressed="true"]{border-color:var(--as-ink);font-weight:700}

@@ -1,20 +1,36 @@
 import { navigationTarget } from './navigation.js';
+import { containsPrivateInput } from './privateInput.js';
 import { analyticsRange, creationArguments, linkReference } from './arguments.js';
 
 const topics = [
-  ['domains', /\b(?:domains?|dns|cname|https|ssl|tls)\b/],
-  ['analytics', /\b(?:analytics|tracking|qr|clicks?|traffic|utm|referrers?|visitors?|locations?|bot|brave|browsers?|geoip|page time|time on|time spent|destination|redirect|2ms)\b/],
-  ['security', /\b(?:security|password|2fa|two.factor|authenticator|sessions?|login|oauth|sign.?in|api\s*keys?)\b/],
+  // B7: vocabulary extended with words from real help questions that previously matched no topic
+  // (csv/export/report, e-mail/recover/forgot, short code, demo/privacy, connecting a hostname, card/upgrade…).
+  ['domains', /\b(?:domains?|dns|cname|https|ssl|tls|hostnames?)\b|\bconnect(?:ing)?\s+(?:a\s+)?[a-z0-9-]+(?:\.[a-z0-9-]+)+/],
+  ['analytics', /\b(?:analytics|tracking|qr|clicks?|traffic|utm|referrers?|visitors?|locations?|bot|bots|brave|browsers?|geoip|page time|time on|time spent|destination|redirect|2ms|exports?|csv|download|reports?|metrics|crawlers?|scans?)\b/],
+  ['security', /\b(?:security|password|2fa|two.factor|authenticator|sessions?|login|oauth|sign.?in|api\s*keys?|e-?mail|account access|recover|forgot|locked out|get back in)\b/],
   ['integrations', /\b(?:mcp|webhooks?|api|integrations?)\b/],
-  ['billing', /\b(?:plans?|subscription|billing|payments?|checkout|renewals?|refunds?|pricing|prices?|cost|quotas?|limits?)\b/],
-  ['links', /\b(?:shorten|links?|shorturls?|short.?urls?|alias(?:es)?|expiry|expiration|base62)\b/],
+  ['billing', /\b(?:plans?|subscription|billing|payments?|checkout|renewals?|refunds?|pricing|prices?|cost|quotas?|limits?|purchases?|card|downgrade|upgrade)\b/],
+  ['links', /\b(?:shorten|links?|shorturls?|short.?urls?|alias(?:es)?|expiry|expiration|base62|short codes?|generated codes?|slugs?)\b/],
   ['settings', /\b(?:settings|profile|avatar|photo|teams?|appearance|theme|features?)\b/],
+  ['help', /\b(?:demo|privacy|assistant|help page)\b/],
 ];
 const explanation = /^(?:how (?:do i|does|do |to |can i)|explain\b|tell me about\b|why\b|can i\b|does pburls\b|what (?:is|are) (?:a |an |the )?(?:utm|referrer|qr|custom domain|api key)|is .*accurate)/;
 
 // Navigation intent: only matches requests that explicitly ask to GO to a page.
 // "where is X useful?" and "where can I find X?" (feature questions) are
 // handled below as knowledge questions, not navigation.
+// B7: yes/no and advice questions ("Does…", "Is…", "Will…", "Who can…", "Where do I…", "should I…") are help
+// questions when they mention a product topic and do not point at one specific link. Before this, they fell through
+// to the LLM planner (one extra paid call each) or matched a tool by keyword ("analytics" → getLinkAnalytics).
+// "how is/are…" added from the B10 feedback loop ("How is visitor location estimated?" was misrouted).
+const questionForm = /^(?:does|do|did|is|are|was|were|will|would|should|can|could|who|whom|whose|where|when|which|how (?:is|are|was|were))\b/;
+const requestForm = /^(?:can|could|would|will) you\b/;
+const adviceForm = /\b(?:should i|do i need|what do i need|how (?:do|can) i)\b|^what (?:do|should|does) i\b/;
+// "Will/Would/Does/Can … my plan …" asks how plans behave (docs); "Is my plan active?" / "show my plan" stay lookups.
+const hypothetical = /^(?:will|would|does|do|should|can|could|when)\b/;
+// Strict: an explicit URL, /r/ path, link id, or a code with a digit ("abc123") right after link/for/of/on.
+const explicitLink = /https?:\/\/\S+|(?:^|\s)\/r\/[a-z0-9_-]+|\blink\s+id\b|\b(?:link|url|for|of|on)\s+[a-z0-9_-]*\d[a-z0-9_-]*\b/;
+
 const nav = /^(?:take me (?:to|into)|go to|navigate to|open|visit|how (?:do i get|to get|to go) to)\b/;
 
 const create = /^(?:(?:can|could|would) you\s+)?(?:shorten\b|create\b|make\b|generate\s+(?:a\s+)?short)/;
@@ -45,7 +61,9 @@ function knowledgeDecision(words, evidenceTopics, intent) {
   const procedural = /^(?:how (?:can|do) i|how to|steps (?:to|for)|(?:show|give)(?: me)?(?: the)? steps)\b/.test(words);
   const guides = [
     ['destination-measurement', /\b(?:page time|time spent|time on|destination tracking|destination measurement)\b/],
-    ['analytics-exports', /\b(?:exports?|download.*report|report.*image|csv)\b/],
+    // Part 2 real-model finding: "save the analytics page as an image" matched analytics-overview below, which
+    // restricted evidence to the wrong article and the model (correctly) abstained.
+    ['analytics-exports', /\b(?:exports?|csv|download.*(?:report|analytics|chart)|(?:report|analytics|page|chart).*\b(?:images?|png|screenshots?|snapshots?)|(?:images?|png|screenshots?|snapshots?)\b.*\b(?:report|analytics|chart)|save .*(?:report|analytics))\b/],
     ['qr-tracking', /\bqr\b/], ['utm-referrers', /\b(?:utm|referrers?|campaign)\b/],
     ['unique-visitors', /\bunique visitors?\b/], ['locations', /\b(?:location|geography|cities|countries)\b/],
     ['devices-bots', /\b(?:devices?|browsers?|bots?)\b/], ['analytics-overview', /\b(?:analytics|click reports?)\b/],
@@ -65,6 +83,11 @@ function knowledgeDecision(words, evidenceTopics, intent) {
 export function routeAssistantQuery(input, { allowedOrigins = [] } = {}) {
   const original = input.message.normalize('NFKC').trim();
   let text = original.replace(greetingPrefix, '').replace(/^(?:please\s+|i (?:want|would like) to\s+)/i, '').trim();
+  // B6: a credential or personal e-mail is refused before anything else, so it never reaches the LLM planner,
+  // tool narration or a saved thread.
+  // URLs are excluded here: a destination like ".../page?password=x" is the user's own link data for a deterministic
+  // action; the handler separately keeps any message with a secret (URLs included) away from the LLM planner/narration.
+  if (containsPrivateInput(original.replace(/https?:\/\/[^\s<>"`]+/gi, ' '))) return simple('private_input', 'REFUSE');
   const greeting = greetingOnly.test(original);
   if (greeting) return simple('greeting');
   const acknowledge = /^(?:thanks|thank you|okay|ok|cool|great)[!,.\s]*$/i.test(text);
@@ -98,7 +121,8 @@ export function routeAssistantQuery(input, { allowedOrigins = [] } = {}) {
   // These are knowledge questions about the product — route to KNOWLEDGE, not outside_scope.
   if (productDiscovery.test(words)) return decision('KNOWLEDGE', 'product.explanation', 'RETRIEVE', { evidenceTopics: ['links', 'analytics', 'settings'] });
 
-  const isExplanation = explanation.test(words) || /^(?:steps (?:to|for)|(?:show|give)(?: me)?(?: the)? steps)\b/.test(words) || /\b(?:how .* works?|difference|differ|accurate|guarantee.*redirect)\b/.test(words);
+  const productQuestion = (questionForm.test(words) && !requestForm.test(words) || adviceForm.test(words)) && !explicitLink.test(words);
+  const isExplanation = productQuestion || explanation.test(words) || /^(?:steps (?:to|for)|(?:show|give)(?: me)?(?: the)? steps)\b/.test(words) || /\b(?:how .* works?|difference|differ|accurate|guarantee.*redirect)\b/.test(words);
   const isCreate = create.test(words) && /\b(?:shorten|short|links?|urls?)\b/.test(words);
   const isChange = change.test(words), isDeactivate = deactivate.test(words);
   const mutationCount = Number(isCreate) + Number(isChange) + Number(isDeactivate) + Number(/\b(?:and|then)\s+(?:deactivate|disable|delete|remove|update|change|shorten|create)\b/.test(words));
@@ -113,7 +137,7 @@ export function routeAssistantQuery(input, { allowedOrigins = [] } = {}) {
 
   if (!isExplanation && (/\b(?:cancel.*subscription|issue.*refund|refund.*payment|upgrade.*plan|delete.*account|create.*api key)\b/.test(words) || (isChange || isDeactivate) && /\b(?:account|profile|photo|password|2fa|two.factor|subscription|plan|webhook|api key|team)\b/.test(words))) return decision('DYNAMIC', 'unsupported_account_action', 'REFUSE');
   const personalPlan = /\b(?:my|remaining|current subscription|subscription status)\b/.test(words) && /\b(?:plan|subscription|quota|credits?|limits?|balance)\b/.test(words);
-  if (personalPlan) return dynamic('account.subscription', 'getMySubscription', {}, [], /^why\b/.test(words) ? ['billing'] : []);
+  if (personalPlan && !(productQuestion && hypothetical.test(words))) return dynamic('account.subscription', 'getMySubscription', {}, [], /^why\b/.test(words) ? ['billing'] : []);
   const askingPrice = /\b(?:how much|current (?:plan )?prices?|plan prices?|prices?|pricing|plans? and limits|plans? & limits)\b/.test(words) || /^(?:show|list|compare|what are|tell me)(?:\s+(?:the|available|subscription|current))*\s+plans?\b/.test(words);
   if (askingPrice && (!isExplanation || /\bhow much\b/.test(words))) {
     const billingCycle = /\byearly|annual\b/.test(words) ? 'YEARLY' : /\bquarterly\b/.test(words) ? 'QUARTERLY' : /\bmonthly\b/.test(words) ? 'MONTHLY' : undefined;
@@ -157,7 +181,7 @@ export function routeAssistantQuery(input, { allowedOrigins = [] } = {}) {
     const status = /\binactive\b/.test(words) ? 'inactive' : /\bexpired\b/.test(words) ? 'expired' : /\bactive\b/.test(words) ? 'active' : 'all';
     return dynamic('links.list', 'listMyLinks', { status });
   }
-  if (/\b(?:details?|destination)\b/.test(words) && /\b(?:show|get|what|view)\b/.test(words)) {
+  if (/\b(?:details?|destination)\b/.test(words) && /\b(?:show|get|what|view)\b/.test(words) || /^is (?:my |this |the )?(?:short )?(?:link|url)\b.*\b(?:active|inactive|expired|working|live)\b/.test(words)) {
     const link = reference();return dynamic('link.details', 'getLinkDetails', link ? { link } : {}, link ? [] : ['link']);
   }
   // Last resort: a feature keyword appeared, but no question or action pattern

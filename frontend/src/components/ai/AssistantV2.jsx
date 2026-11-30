@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import { useLocation, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import { createAssistantSession, assistantIdentityKey } from '../../services/assistantSession.js';
-import { sendAssistantRequest, streamAssistantRequest, safeInternalHref, safeWebHref, getAssistantThread } from '../../services/assistantClient.js';
+import { sendAssistantRequest, streamAssistantRequest, safeInternalHref, safeWebHref, getAssistantThread, submitAssistantFeedback, FEEDBACK_REASONS } from '../../services/assistantClient.js';
 import AssistantHistory from './AssistantHistory.jsx';
 import { getAuthSessionEpoch, getAccessToken } from '../../services/urlApi.js';
 import './assistant.css';
@@ -139,7 +139,30 @@ function ResultCard({ item }) {
   return <details className="assistant-details"><summary>View result details</summary><pre>{JSON.stringify(data, null, 2)}</pre></details>;
 }
 
-const Answer = memo(function Answer({ item, navigate }) {
+// Thumbs on a saved answer. The vote is sent at once; a reason (down only) refines
+// the same vote. Failures are shown and can be retried; they never affect the chat.
+function Feedback({ messageId }) {
+  const [vote, setVote] = useState(null);
+  const [reason, setReason] = useState(null);
+  const [status, setStatus] = useState('idle');
+  const send = async (rating, why) => {
+    setStatus('saving');
+    try { await submitAssistantFeedback(messageId, rating, why); setVote(rating); setReason(why ?? null); setStatus('saved'); }
+    catch { setStatus('error'); }
+  };
+  return <div className="assistant-feedback" role="group" aria-label="Rate this answer">
+    <button className="assistant-icon" aria-label="Helpful" aria-pressed={vote === 'up'} disabled={status === 'saving'} onClick={() => void send('up')}>👍</button>
+    <button className="assistant-icon" aria-label="Not helpful" aria-pressed={vote === 'down'} disabled={status === 'saving'} onClick={() => void send('down')}>👎</button>
+    {status === 'saved' && vote === 'up' && <small className="assistant-muted" role="status">Thanks for the feedback</small>}
+    {status === 'error' && <small className="assistant-muted" role="alert">Could not save feedback. Try again.</small>}
+    {vote === 'down' && status !== 'error' && <span className="assistant-feedback-reasons">
+      <small className="assistant-muted">What went wrong?</small>
+      {FEEDBACK_REASONS.map(([value, label]) => <button key={value} className="assistant-chip" aria-pressed={reason === value} disabled={status === 'saving'} onClick={() => void send('down', value)}>{label}</button>)}
+    </span>}
+  </div>;
+}
+
+const Answer = memo(function Answer({ item, navigate, feedback }) {
   const [copied, setCopied] = useState(false);
   if (item.role === 'user') return <article className="assistant-message assistant-message--user"><p>{item.message}</p></article>;
   const sources = groupSources(item.sources);
@@ -157,6 +180,7 @@ const Answer = memo(function Answer({ item, navigate }) {
     {item.contextLost && <small className="assistant-muted">Conversation context was not saved. Include the link or topic in your next question.</small>}
     <div className="assistant-meta">
       <button className="assistant-icon" aria-label="Copy answer" onClick={async () => { try { await navigator.clipboard.writeText(item.message); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ } }}>{copied ? 'Copied' : 'Copy'}</button>
+      {feedback && (item.thread?.messageId || item.savedMessageId) && !item.partial && <Feedback messageId={item.thread?.messageId || item.savedMessageId} />}
       {item.requestId && <small className="assistant-request" title="Request ID for support">#{item.requestId.slice(0, 8)}</small>}
     </div>
   </article></div>;
@@ -304,7 +328,7 @@ export default function AssistantV2({ capabilities }) {
           {!capabilities.knowledge && <small>Product knowledge answers are not enabled yet.</small>}
           {!capabilities.tools && <small>Account operations are not enabled yet.</small>}
         </div>}
-        {state.messages.map(item => <Answer key={item.id} item={item} navigate={navigate} />)}
+        {state.messages.map(item => <Answer key={item.id} item={item} navigate={navigate} feedback={capabilities.feedback === true && signedIn} />)}
         {state.busy && <div className="assistant-row"><Avatar />{state.draft
           ? <article className="assistant-message assistant-message--assistant assistant-message--streaming" aria-busy="true"><Markdown text={state.draft} navigate={navigate} /><span className="assistant-caret" aria-hidden="true" /></article>
           : <div className="assistant-typing" role="status" aria-label="Assistant is working"><span /><span /><span /></div>}</div>}

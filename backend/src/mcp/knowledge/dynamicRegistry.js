@@ -1,6 +1,5 @@
 import prisma from "../../config/prismaClient.js";
 import { config } from "../../config/config.js";
-import { DocsRegistry } from "./docsRegistry.js";
 
 /**
  * Dynamic Knowledge Registry Architecture
@@ -9,7 +8,6 @@ import { DocsRegistry } from "./docsRegistry.js";
  */
 class DynamicKnowledgeRegistry {
   constructor() {
-    this.staticDocs = DocsRegistry;
     this.dynamicDocs = [];
     this.lastSyncedAt = new Date();
     this.isSyncing = false;
@@ -76,47 +74,8 @@ ${planDetails}
         // Fallback to config if DB call fails
       }
 
-      // 2. Live System Telemetry Knowledge Provider
-      try {
-        const totalUrls = await prisma.url.count();
-        const totalClicks = await prisma.url.aggregate({
-          _sum: { clicks_count: true },
-        });
-        const totalDomains = await prisma.customDomain.count({
-          where: { is_verified: true },
-        });
-
-        const clicksCountStr = (totalClicks._sum.clicks_count || 0).toLocaleString();
-
-        dynamicArticles.push({
-          id: "dynamic-system-metrics",
-          title: "PBUrls Live Platform Health & System Scale Telemetry",
-          topic: "general",
-          keywords: [
-            "system status",
-            "scale",
-            "telemetry",
-            "total links",
-            "total clicks",
-            "performance",
-            "health",
-            "uptime",
-          ],
-          summary: "Real-time live telemetry metrics demonstrating PBUrls system throughput and active database scale.",
-          content: `
-# 📊 PBUrls Live Scale & Telemetry Metrics
-
-* **Active Base URL**: \`${config.baseUrl}\`
-* **Total Short Links Shortened**: **${totalUrls.toLocaleString()} links**
-* **Total Clicks Processed**: **${clicksCountStr} verified clicks**
-* **Verified Custom Branded Domains**: **${totalDomains.toLocaleString()} domains**
-* **Redirection SLA**: \`< 2ms\` (Redis Cache Hit), \`< 8ms\` (PostgreSQL B-Tree Miss)
-* **Async Pipeline**: Powered by BullMQ & Redis Ingestion Queues
-          `,
-        });
-      } catch (err) {
-        // Ignore fallback
-      }
+      // 2. (Removed, A4) "Live system telemetry" exposed platform-wide totals (all users' links/clicks, domain count)
+      //    to any API-key holder and ran a full-table count + sum on every sync. Not product documentation.
 
       // 3. API & MCP Capabilities Provider
       dynamicArticles.push({
@@ -168,10 +127,11 @@ PBUrls features full **Model Context Protocol (MCP)** integration over **Stdio**
   }
 
   /**
-   * Returns all combined articles (Static + Dynamic)
+   * Returns the live, database-backed articles. Product documentation is the approved corpus
+   * (assistant/knowledge/content), served through assistant/knowledge/sharedSearch.js (A4).
    */
   getAllDocs() {
-    return [...this.staticDocs, ...this.dynamicDocs];
+    return [...this.dynamicDocs];
   }
 
   /**

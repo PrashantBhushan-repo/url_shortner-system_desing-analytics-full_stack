@@ -8,7 +8,7 @@
   ],
   "audience": "public",
   "status": "published",
-  "version": 2,
+  "version": 3,
   "reviewedAt": "2026-11-05",
   "routes": [
     "/dashboard"
@@ -25,6 +25,10 @@
     {
       "path": "backend/src/services/url.service.js",
       "anchor": "is_active"
+    },
+    {
+      "path": "backend/src/controllers/url.controller.js",
+      "anchor": "deactivateShortUrl(shortCode"
     }
   ],
   "sections": [
@@ -34,7 +38,7 @@
     },
     {
       "id": "edit",
-      "text": "Editing a destination changes where future visits go. Deactivation stops the link from redirecting; it is not a promise to erase all associated records. Only the owner can manage the link."
+      "text": "Editing a destination changes where future visits go. Deactivation stops the link from redirecting; it is not a promise to erase all associated records. Only the owner can manage the link. Deleting a link from Links uses this same deactivation: the link stops redirecting but is not permanently removed, and its existing analytics records are not erased."
     },
     {
       "id": "bulk",

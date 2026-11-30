@@ -7,7 +7,10 @@ import { KnowledgeStore } from '../knowledge/store.js';
 import { createKnowledgeRetriever } from '../knowledge/retrieve.js';
 import { DurableUsageBudget } from './budget.js';
 import { createRuntimeGemini } from './gemini.js';
+import { createSimulatedGeminiFetch, simulatedOptionsFromEnv, simulatedProviderEnabled } from './simulatedGemini.js';
 import { createGroundedAnswerer } from './grounding.js';
+import { AnswerCache } from './answerCache.js';
+import { RedisQueryEmbeddingCache } from '../knowledge/queryEmbeddingCache.js';
 import { createToolPlanner } from '../routing/planner.js';
 import { logger } from '../../telemetry/logger.js';
 
@@ -23,9 +26,15 @@ export async function createGenerationRuntime({db,redis,secret,settings,database
   if(!settings.enabled) return {conversation,historyStore,close:async()=>{}};
   const profile=embeddingProfile({model:env.ASSISTANT_EMBEDDING_MODEL||'gemini-embedding-001',dimensions:Number(env.ASSISTANT_EMBEDDING_DIMENSIONS||768),revision:env.ASSISTANT_EMBEDDING_REVISION||'1'});
   const budget=new DurableUsageBudget({db,settings});
+  // Load tests only: replace the network call to Gemini with a local simulation (generation/simulatedGemini.js).
+  // Everything else (budget, circuit breaker, retries, validation, streaming) still runs. Needs an explicit
+  // acknowledgement, and is logged loudly, so it can never be switched on for real users by accident.
+  const simulated=simulatedProviderEnabled(env);
+  if(simulated) logger.warn('assistant.provider.simulated',{message:'ASSISTANT_PROVIDER=simulated: answers come from a local simulation, not Gemini. Load testing only.'});
   const provider=createRuntimeGemini({settings,embeddingProfile:profile,budget,
-    generationKey:env.GEMINI_GENERATION_API_KEY||env.GEMINI_API_KEY||env.GEMINI_EMBEDDING_API_KEY,
-    embeddingKey:env.GEMINI_EMBEDDING_API_KEY||env.GEMINI_API_KEY,
+    ...(simulated?{fetchImpl:createSimulatedGeminiFetch(simulatedOptionsFromEnv(env))}:{}),
+    generationKey:simulated?'simulated':env.GEMINI_GENERATION_API_KEY||env.GEMINI_API_KEY||env.GEMINI_EMBEDDING_API_KEY,
+    embeddingKey:simulated?'simulated':env.GEMINI_EMBEDDING_API_KEY||env.GEMINI_API_KEY,
     onDiagnostic:event=>logger.warn('assistant.provider.failure',{status_code:event.httpStatus,error_type:event.reason,outcome:event.kind})});
   const readUrl=env.ASSISTANT_KNOWLEDGE_READ_DATABASE_URL||database.connectionString;
   const pool=new pg.Pool({...(readUrl?{connectionString:readUrl}:{host:database.host,port:database.port,database:database.name,user:database.user,password:database.password}),
@@ -35,14 +44,26 @@ export async function createGenerationRuntime({db,redis,secret,settings,database
   // read ~4× per question. A short TTL cache removes those round trips; the
   // hybrid search SQL still re-checks the pointer in its own statement snapshot.
   const store=cachedActiveRelease(new KnowledgeStore(pool),Number(env.ASSISTANT_RELEASE_CACHE_MS||5000));
-  const retrieve=createKnowledgeRetriever({store,embedder:{profile,embed:async(texts,{context})=>{
+  // B4: question embeddings shared through Redis by all instances (0 = off). Default 7 days; keyed by embedding profile.
+  const embeddingTtl=Number(env.ASSISTANT_QUERY_EMBEDDING_CACHE_TTL_SECONDS??604800);
+  if(!Number.isSafeInteger(embeddingTtl)||embeddingTtl<0||embeddingTtl>2592000) throw Error('ASSISTANT_QUERY_EMBEDDING_CACHE_TTL_SECONDS must be an integer between 0 and 2592000');
+  const retrieve=createKnowledgeRetriever({store,sharedCache:new RedisQueryEmbeddingCache({client:redis,ttlSeconds:embeddingTtl}),embedder:{profile,embed:async(texts,{context})=>{
     if(texts.length!==1) throw Error('Runtime query embedding must contain one text');return [await provider.embedQuery(texts[0],context)];
   }}});
 
   const scope=(actor,networkKey)=>ownerHash(secret,actor,networkKey,{budget:true});
 
   // One answerer serves both /chat and /stream (stream passes onDelta).
-  const answer=createGroundedAnswerer({corpus,store,retrieve,provider,budget,scope,historyStore,
+  // B3: repeated stateless help questions are served from Redis (0 = off). Default 24 h; a new knowledge release,
+  // model or prompt changes the key, so stale answers are never served.
+  const answerTtl=Number(env.ASSISTANT_ANSWER_CACHE_TTL_SECONDS??86400);
+  if(!Number.isSafeInteger(answerTtl)||answerTtl<0||answerTtl>604800) throw Error('ASSISTANT_ANSWER_CACHE_TTL_SECONDS must be an integer between 0 and 604800');
+  const answerCache=new AnswerCache({client:redis,ttlSeconds:answerTtl,fingerprint:`${provider.answerFingerprint}${simulated?':simulated':''}`});
+  // ^ simulated and real answers never share cache entries, even on the same model, prompt and release.
+  // A3/B5: token budget for prior turns (conversation/memory.js). Older turns become a short summary note.
+  const historyTokenBudget=Number(env.ASSISTANT_HISTORY_TOKEN_BUDGET??800);
+  if(!Number.isSafeInteger(historyTokenBudget)||historyTokenBudget<0||historyTokenBudget>4000) throw Error('ASSISTANT_HISTORY_TOKEN_BUDGET must be an integer between 0 and 4000');
+  const answer=createGroundedAnswerer({corpus,store,retrieve,provider,budget,scope,historyStore,answerCache,historyTokenBudget,
     threadHistory:threads?({userId,threadId})=>threads.recentTurns(userId,threadId):null});
 
   // ── Registry-driven planner (LLM function calling) ────────────────────────
@@ -56,7 +77,8 @@ export async function createGenerationRuntime({db,redis,secret,settings,database
   // provider is exported so index.js can wire synthesizeToolResult into handler.js
   // without handler.js knowing about Gemini internals; scope gives the handler
   // the same HMAC actor hash the budget requires.
-  return {conversation,answer,planner,scope,historyStore,provider,corpus,close:()=>pool.end()};
+  // retrieve is shared with other surfaces (MCP search_knowledge_base) through knowledge/sharedSearch.js (A4).
+  return {conversation,answer,planner,scope,historyStore,provider,corpus,retrieve,close:()=>pool.end()};
 }
 
 /** Wraps a KnowledgeStore so active() is cached for ttlMs (single-flight). */

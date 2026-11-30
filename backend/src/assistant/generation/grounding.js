@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { AssistantGatewayError } from '../gateway/errors.js';
 import { routingResponse } from '../responses/composeRoutingResponse.js';
-import { historyKey } from '../conversation/historyStore.js';
+import { createConversationMemory, DEFAULT_HISTORY_TOKEN_BUDGET } from '../conversation/memory.js';
+import { createStreamRedactor, filterOutput } from './outputFilter.js';
+import { containsPrivateInput, PRIVATE_INPUT_MESSAGE } from '../routing/privateInput.js';
+import { createLexicalSearch } from '../knowledge/approvedSearch.js';
 import { timed } from '../telemetry/stages.js';
 import { logger } from '../../telemetry/logger.js';
 
@@ -23,7 +26,7 @@ import { logger } from '../../telemetry/logger.js';
  */
 
 const selection=z.object({insufficientEvidence:z.boolean(),evidenceIds:z.array(z.string().max(100)).max(4)}).strict();
-const restricted=/\b(?:password|secret|token|api[_ -]?key|otp)\s*[:=]\s*\S+|\b(?:ghp_|github_pat_|glc_|glsa_|GOCSPX-)[A-Za-z0-9_-]{8,}|\bBearer\s+\S+|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/i;
+// Credentials / personal e-mail: one shared definition (routing/privateInput.js), also applied by the router first.
 
 export const INSUFFICIENT_SENTINEL='INSUFFICIENT_EVIDENCE';
 const COMPANIONS=['limits','boundaries','eligibility'];
@@ -32,7 +35,7 @@ const FAST_EVIDENCE_MAX_CHARS=7000;
 const ANSWER_MAX_CHARS=5000;
 
 export function providerQuestion(message) {
-  if(restricted.test(message)) throw new AssistantGatewayError('REMOVE_PRIVATE_INPUT',400,'Remove credentials, tokens and personal email addresses before asking a product question.');
+  if(containsPrivateInput(message)) throw new AssistantGatewayError('REMOVE_PRIVATE_INPUT',400,PRIVATE_INPUT_MESSAGE);
   return message.replace(/https?:\/\/[^\s<>"`]+/gi,'[link]').slice(0,2000);
 }
 
@@ -86,23 +89,26 @@ function sentinelGate(emit) {
 }
 
 /** Shared preparation: release check, retrieval and history (in parallel). */
-async function prepare({corpus,chunks,store,retrieve,scope,historyStore,threadHistory,input,route,requestId,actor,networkKey,signal}) {
+async function prepare({corpus,chunks,store,retrieve,lexicalSearch,scope,memory,input,route,requestId,actor,networkKey,signal}) {
   const question=providerQuestion(input.message);
   const actorHash=scope(actor,networkKey);
   const context={requestId,actorHash,signal};
   const active=await timed('knowledge.release',()=>store.active());
   if(!active||active.corpus_hash!==corpus.corpusHash) return {early:routingResponse(route,{code:'KNOWLEDGE_NOT_READY',message:'The approved knowledge version is not ready. Please use Help for now.'})};
 
-  // Saved threads (signed-in users) are the durable memory: they survive the
-  // short-lived Redis context, so a conversation can be continued days later.
-  // The handler appends each exchange to the thread, so Redis is not written.
-  const fromThread=Boolean(threadHistory&&actor?.kind==='user'&&input.threadId);
-  const conversationId=input.conversationId??null;
-  const key=!fromThread&&historyStore&&conversationId?historyKey(actorHash,conversationId):null;
-  const [result,history]=await Promise.all([
-    timed('knowledge.retrieve',()=>retrieve(question,context)),
-    fromThread?timed('history.load',()=>threadHistory({userId:actor.userId,threadId:input.threadId}))
-      :key?timed('history.load',()=>historyStore.load(key)):Promise.resolve([]),
+  // History source and size policy live in conversation/memory.js (saved thread for signed-in users, else the
+  // owner-scoped Redis session list), fitted to a token budget with older questions condensed into a note.
+  // B9: if the embedding provider is down (errors, timeouts, open circuit), search the SAME approved corpus by keyword
+  // instead of failing. The corpus hash was checked against the active release above, so these are its sections.
+  const [result,memo]=await Promise.all([
+    timed('knowledge.retrieve',()=>retrieve(question,context).catch(error=>{
+      if(!(error instanceof AssistantGatewayError&&error.code==='PROVIDER_UNAVAILABLE')||signal?.aborted) throw error;
+      const sections=lexicalSearch(question,{limit:4});
+      logger.warn('assistant.retrieval.fallback',{request_id:requestId,outcome:'lexical',evidenceCount:sections.length});
+      return {status:sections.length?'evidence':'insufficient_evidence',releaseId:active.id,retrievalMode:'lexical-fallback',
+        sections:sections.map(s=>({id:s.id,text:s.text,title:s.title,articleId:s.articleId}))};
+    })),
+    timed('history.load',()=>memory.load({actor,actorHash,input})),
   ]);
   if(result.status!=='evidence'||result.releaseId!==active.id) return {early:insufficient(route,'I could not find enough current approved documentation for that question. Please narrow it down or use Help.')};
 
@@ -119,7 +125,7 @@ async function prepare({corpus,chunks,store,retrieve,scope,historyStore,threadHi
     }
   }
   if(!evidence.length) return {early:insufficient(route,'I could not find the current approved guide for that feature. Please use Help or name the feature more precisely.')};
-  return {question,actorHash,context,active,evidence,history:Array.isArray(history)?history:[],historyKey:key};
+  return {question,actorHash,context,active,evidence,history:memo.turns,historySummary:memo.summary,historyKey:memo.key,retrievalMode:result.retrievalMode??'hybrid'};
 }
 
 /** Fast path evidence: bounded by count and characters, retrieval order kept. */
@@ -133,20 +139,25 @@ function boundedEvidence(evidence) {
   return out;
 }
 
-export function createGroundedAnswerer({corpus,store,retrieve,provider,budget,scope,historyStore=null,threadHistory=null}) {
+export function createGroundedAnswerer({corpus,store,retrieve,provider,budget,scope,historyStore=null,threadHistory=null,answerCache=null,historyTokenBudget=DEFAULT_HISTORY_TOKEN_BUDGET}) {
   const chunks=new Map(corpus.chunks.map(chunk=>[chunk.id,chunk]));
+  const memory=createConversationMemory({historyStore,threadHistory,tokenBudget:historyTokenBudget});
+  const lexicalSearch=createLexicalSearch(corpus);
 
   /**
    * answer(request) → response envelope.
    * request.onDelta(text) — optional; receives answer text as it streams.
    */
   return async function answer({input,route,requestId,actor,networkKey,signal,onDelta}) {
-    const prep=await prepare({corpus,chunks,store,retrieve,scope,historyStore,threadHistory,input,route,requestId,actor,networkKey,signal});
+    const prep=await prepare({corpus,chunks,store,retrieve,lexicalSearch,scope,memory,input,route,requestId,actor,networkKey,signal});
     if(prep.early) return prep.early;
-    const {question,actorHash,context,active,history}=prep;
+    const {question,actorHash,context,active,history,historySummary}=prep;
     const tone=input.tone||'concise';
     let emitted='';
-    const emit=text=>{if(!text)return;emitted+=text;try{onDelta?.(text);}catch{/* A slow/broken client never breaks the answer. */}};
+    // A5: every streamed delta passes the output redactor; `emitted` keeps the raw text for the fallback decisions below.
+    const redactor=createStreamRedactor('knowledge');
+    const send=text=>{if(!text)return;try{onDelta?.(text);}catch{/* A slow/broken client never breaks the answer. */}};
+    const emit=text=>{if(!text)return;emitted+=text;send(redactor.push(text));};
 
     let message,answerMode,sources;
 
@@ -154,23 +165,38 @@ export function createGroundedAnswerer({corpus,store,retrieve,provider,budget,sc
       // ── Fast path: one generation call, inline citations ────────────────
       const evidence=boundedEvidence(prep.evidence);
       const numbered=evidence.map((chunk,index)=>({n:index+1,id:chunk.id,title:chunk.title,text:chunk.text}));
+      // B3 answer cache: only stateless turns (no history); keyed by release, evidence, prompt, question, tone, page.
+      const cacheKey=answerCache?.enabled&&!history.length&&!historySummary
+        ?answerCache.key({releaseId:active.id,question,tone,pageContext:input.pageContext,evidenceIds:evidence.map(chunk=>chunk.id)}):null;
+      const cached=cacheKey?await timed('answer_cache.get',()=>answerCache.get(cacheKey)):null;
+      if(cached?.abstained) return insufficient(route,'The available documentation does not establish an answer. Please narrow your question.');
+      const cachedRefs=cached?.message?cached.cited.map(({ref,id})=>({ref,item:evidence.find(chunk=>chunk.id===id)})):null;
+      if(cachedRefs&&cachedRefs.every(({ref,item})=>item&&numbered[ref-1]?.id===item.id)) {
+        message=cached.message;emit(message);
+        sources=(cachedRefs.length?cachedRefs:evidence.slice(0,1).map((item,index)=>({ref:index+1,item}))).map(({ref,item})=>sourceOf(item,ref));
+        answerMode='grounded-cache-hit';
+      }
       let text='';
       const gate=sentinelGate(chunk=>{emit(chunk);});
-      try {
+      if(!answerMode) try {
         await timed('llm.answer_stream',async()=>{
-          for await (const chunk of provider.streamGroundedAnswer({question,evidence:numbered,tone,history,pageContext:input.pageContext},context)) {
+          for await (const chunk of provider.streamGroundedAnswer({question,evidence:numbered,tone,history,historySummary,pageContext:input.pageContext},context)) {
             if(typeof chunk!=='string'||!chunk) continue;
             text+=chunk;gate.push(chunk);
             if(gate.abstained) break;
           }
         });
         const {abstained}=gate.finish();
-        if(abstained) return insufficient(route,'The available documentation does not establish an answer. Please narrow your question.');
-        message=text.trim();
+        if(abstained) {
+          if(cacheKey) await answerCache.set(cacheKey,{abstained:true});
+          return insufficient(route,'The available documentation does not establish an answer. Please narrow your question.');
+        }
+        message=filterOutput(text.trim(),'knowledge');
         if(!message) throw new AssistantGatewayError('UNSUPPORTED_PROVIDER_ANSWER',503,'The provider returned an empty answer.');
         const cited=citedEvidence(message,evidence);
         sources=(cited.length?cited:evidence.slice(0,1).map((item,index)=>({ref:index+1,item}))).map(({ref,item})=>sourceOf(item,ref));
         answerMode=history.length?'grounded-single-call-with-memory':'grounded-single-call';
+        if(cacheKey&&message.length<=ANSWER_MAX_CHARS) await answerCache.set(cacheKey,{message,cited:cited.map(({ref,item})=>({ref,id:item.id}))});
       } catch(error) {
         signal?.throwIfAborted();
         if(error instanceof AssistantGatewayError&&!['PROVIDER_UNAVAILABLE','UNSUPPORTED_PROVIDER_ANSWER'].includes(error.code)) throw error;
@@ -202,7 +228,7 @@ export function createGroundedAnswerer({corpus,store,retrieve,provider,budget,sc
       if(evidenceForSynthesis.reduce((sum,e)=>sum+e.text.length,0)>ANSWER_MAX_CHARS) throw new AssistantGatewayError('ANSWER_TOO_BROAD',400,'Please narrow the question so the complete answer fits.');
       signal?.throwIfAborted();
       const raw=()=>selected.map(chunk=>chunk.text).join('\n\n');
-      const synthesisArgs={question,evidence:evidenceForSynthesis,tone,history};
+      const synthesisArgs={question,evidence:evidenceForSynthesis,tone,history,historySummary};
 
       if(onDelta&&typeof provider.streamSynthesizeAnswer==='function') {
         try {
@@ -232,18 +258,15 @@ export function createGroundedAnswerer({corpus,store,retrieve,provider,budget,sc
       sources=selected.map(chunk=>sourceOf(chunk));
     }
 
+    send(redactor.finish());
+    message=filterOutput(message,'knowledge');
     if(message.length>ANSWER_MAX_CHARS) throw new AssistantGatewayError('ANSWER_TOO_BROAD',400,'Please narrow the question so the complete answer and its limitations fit.');
     signal?.throwIfAborted();
     const [current,usage]=await Promise.all([store.active(),budget.summary(requestId,actorHash)]);
     if(current?.id!==active.id) throw new AssistantGatewayError('KNOWLEDGE_VERSION_CHANGED',409,'The documentation changed while answering. Please ask again.');
-    if(prep.historyKey&&!/fallback/.test(answerMode)) {
-      void historyStore.append(prep.historyKey,[
-        {role:'user', content:question},
-        {role:'model',content:message.slice(0,500)},
-      ]);
-    }
+    if(!/fallback/.test(answerMode)) memory.remember(prep.historyKey,question,message);
     return routingResponse(route,{success:true,outcome:'ANSWER',code:'GROUNDED_ANSWER',message,sources,usage,
-      data:{knowledgeRelease:active.id,answerMode}});
+      data:{knowledgeRelease:active.id,answerMode,retrievalMode:prep.retrievalMode}});
   };
 }
 

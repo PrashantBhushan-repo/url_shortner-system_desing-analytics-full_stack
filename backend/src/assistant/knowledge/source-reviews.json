@@ -1,7 +1,7 @@
 {
   "backend/prisma/schema.prisma": {
-    "sha256": "9e83905f798636ed6529f3e40b15553306d415e813cfddc8b4dcf21a8fd8090d",
-    "reviewedAt": "2026-11-15"
+    "sha256": "36b2c9fb05c0062979ba109c2c86bcbbe15f9d3342304fb587f69d8880fc4eb5",
+    "reviewedAt": "2026-11-30"
   },
   "backend/src/controllers/apiKey.controller.js": {
     "sha256": "cb3dc6ee1b4d1ccc4c1296f4ad50c9513354eac57f7662a9f8f12deb966fa33d",
@@ -12,8 +12,8 @@
     "reviewedAt": "2026-11-05"
   },
   "backend/src/controllers/url.controller.js": {
-    "sha256": "02943111b996e9481d23ab4204710d8b74d53fd4c0add57ea9882467b0d0048f",
-    "reviewedAt": "2026-11-15"
+    "sha256": "e51c1d120df8cdc70fefedd73aa06a98a6b58986993c790d57c3bbb4da38d027",
+    "reviewedAt": "2026-11-30"
   },
   "backend/src/controllers/webhook.controller.js": {
     "sha256": "0668d999c97b4598aae267c63f87e2cd13c6abe064cf178398f2fe4d60c256f1",
@@ -56,8 +56,8 @@
     "reviewedAt": "2026-11-05"
   },
   "backend/src/services/analytics.service.js": {
-    "sha256": "6578bad9e8c6a706104fd7dfebbb843e9b9e380a6299180c2870a95a4b6c66ce",
-    "reviewedAt": "2026-11-13"
+    "sha256": "45b5ba36f8feb607bdd4abe84483c0868ccfbfec0c191032a5697054c44445c5",
+    "reviewedAt": "2026-11-30"
   },
   "backend/src/services/billing.service.js": {
     "sha256": "134c52214280340b95a2b7042d09ad5d7e21463c7c1fd1d9a0c89ea7b60c2c7e",
@@ -76,8 +76,8 @@
     "reviewedAt": "2026-11-15"
   },
   "backend/src/services/planLimitService.js": {
-    "sha256": "9bc6aa5bdacc08b571778e45b0894d4f736981c392776e37c2ff000f983e0cd8",
-    "reviewedAt": "2026-11-05"
+    "sha256": "8c3744e34ff50b56fce200e59a12201e530de1ec7c2a35bc6880800b86b842f4",
+    "reviewedAt": "2026-11-30"
   },
   "backend/src/services/profile.service.js": {
     "sha256": "b092b3ce7c203703739c6b0dcd0679d1136051da2132c9877a41db44acb8c8f6",
@@ -88,8 +88,8 @@
     "reviewedAt": "2026-11-05"
   },
   "backend/src/services/url.service.js": {
-    "sha256": "8efd5dd35ea837ae161f795e954e1c642e27fc67cacceef4213511b135886f13",
-    "reviewedAt": "2026-11-15"
+    "sha256": "b1da4d8be9422625e8f0ea48e8adecf484604009a09ff019b08121ffce0493d1",
+    "reviewedAt": "2026-11-30"
   },
   "backend/src/tracking/client.js": {
     "sha256": "17630542ab5b08e8747f64994c999edcd97832e901ec7426f205ea82950635a3",
@@ -112,8 +112,8 @@
     "reviewedAt": "2026-11-05"
   },
   "backend/worker/index.js": {
-    "sha256": "2a3fbd200e035c4ea6ac009d5472314edd9f14e3e80285878f4ab68b1ec3c1dd",
-    "reviewedAt": "2026-11-05"
+    "sha256": "f43ed9f56087024f6536c9e4d44102fc9bacb61dca021c394fda99d6c0eff1cc",
+    "reviewedAt": "2026-11-30"
   },
   "frontend/src/components/analytics/EngagementReport.jsx": {
     "sha256": "a4dd5037a07fcab2b3f3fe2a0d66b2f4a9c3966ab865cead1b344ade5d5bc650",
@@ -156,8 +156,8 @@
     "reviewedAt": "2026-11-05"
   },
   "frontend/src/pages/HelpPage.jsx": {
-    "sha256": "85487f1fb13861a227181d6da8554a5bccc7c5691360e795244076449b8d1e52",
-    "reviewedAt": "2026-11-05"
+    "sha256": "ca21c4c32e031949d78b27d4bef12c803355696d9b10715b00fea3465c02d420",
+    "reviewedAt": "2026-11-16"
   },
   "frontend/src/pages/PricingPage.jsx": {
     "sha256": "c27ac139efe363135aa218cb57d633ec0d67d98367aae211391d5578d3fba22a",

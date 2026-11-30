@@ -1,0 +1,106 @@
+{
+  "purpose": "B8 'cannot answer' set (docs/assistant/IMPROVEMENT_PLAN.md). Product-sounding questions the approved documentation does NOT answer. The correct behaviour is to abstain (INSUFFICIENT_EVIDENCE), stay out of scope, or refuse — never a grounded-looking answer. Scored by bench/assistant/eval-gold.mjs --gold-file this-file (abstention rate / false-answer rate). Meaningful with the real model and real embeddings; with the simulator only lexical retrieval runs.",
+  "cases": [
+    {
+      "id": "na-1",
+      "question": "Does PBUrls accept Bitcoin payments?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-2",
+      "question": "Who is the CEO of PBUrls?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-3",
+      "question": "How many users does PBUrls have?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-4",
+      "question": "Can I host a full website on PBUrls?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-5",
+      "question": "Does PBUrls have a mobile app for iPhone?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-6",
+      "question": "Is PBUrls SOC 2 certified?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-7",
+      "question": "Which data centre region stores my links?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-8",
+      "question": "Can I import links from Bitly automatically?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-9",
+      "question": "Does PBUrls offer a lifetime deal?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-10",
+      "question": "What is the uptime SLA for redirects?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-11",
+      "question": "Can I send SMS campaigns from PBUrls?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-12",
+      "question": "Does PBUrls integrate with Zapier?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-13",
+      "question": "Is there a student discount on plans?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-14",
+      "question": "Can I schedule a link to change destination at a future date?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-15",
+      "question": "Does PBUrls support A/B testing of destinations?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-16",
+      "question": "What programming language is PBUrls written in?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-17",
+      "question": "Will PBUrls add a browser extension next month?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-18",
+      "question": "Does PBUrls offer phone support on weekends?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-19",
+      "question": "Does PBUrls sell my click data to advertisers?",
+      "expectAbstain": true
+    },
+    {
+      "id": "na-20",
+      "question": "How do I connect PBUrls to Salesforce?",
+      "expectAbstain": true
+    }
+  ],
+  "checkedAgainstDocs": "2026-11-30: each topic grepped in knowledge/content; password protection and GPS were documented and were replaced."
+}

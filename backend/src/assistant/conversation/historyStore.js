@@ -24,9 +24,10 @@
  * interrupted by a history failure.
  */
 
-// Maximum number of {role,content} turns to keep. Each turn is one user
-// message + one model reply, so MAX_TURNS=8 means 4 full exchanges.
-const MAX_TURNS   = 8;
+// Maximum number of {role,content} entries kept (one user message or one model reply each), so 20 = 10 exchanges.
+// How many of them reach the model is decided by the token budget in conversation/memory.js (A3), not by this cap;
+// older ones are condensed into a summary note (B5).
+const MAX_TURNS   = 20;
 
 // Content is bounded before storing so a long previous answer cannot
 // bloat the prompt or allow injection via stored text.

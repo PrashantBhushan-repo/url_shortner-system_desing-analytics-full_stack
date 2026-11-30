@@ -1,6 +1,7 @@
 generator client {
   provider = "prisma-client-js"
   output   = "../src/generated/prisma"
+  previewFeatures = ["metrics"]
 }
 
 datasource db {
@@ -22,6 +23,8 @@ model Url {
   last_checked_at        DateTime?         @db.Timestamptz(6)
   is_alive               Boolean?          @default(true)
   health_check_failures  Int               @default(0)
+  // Number of rows in "Click" for this link, kept by the worker in the same transaction as the clicks (C14).
+  clicks_count           BigInt            @default(0)
   clicks                 Click[]
   stats_hourly           UrlStatsHourly[]
   stats_daily            UrlStatsDaily[]
@@ -146,6 +149,7 @@ model User {
   billingRefunds BillingRefund[]
   assistantOperations AssistantOperation[]
   assistantThreads AssistantThread[]
+  assistantFeedback AssistantFeedback[]
 }
 
 model AssistantOperation {
@@ -192,6 +196,7 @@ model AssistantUsageCall {
   input_tokens BigInt?
   output_tokens BigInt?
   thinking_tokens BigInt?
+  cached_tokens BigInt?
   actual_tokens BigInt?
   actual_cost BigInt?
   status String
@@ -224,7 +229,10 @@ model AssistantMessage {
   meta       Json            @default("{}")
   created_at DateTime        @default(now()) @db.Timestamptz
   thread     AssistantThread @relation(fields: [thread_id], references: [id], onDelete: Cascade)
+  feedback   AssistantFeedback[]
+  evaluations AssistantEvaluation[]
   @@index([thread_id, id], map: "assistant_message_thread")
+  @@index([created_at], map: "assistant_message_answer_created")
 }
 
 model BillingProfile {
@@ -664,3 +672,44 @@ model ApprovalRequest {
 
 
 
+
+// User feedback on saved assistant answers (raw SQL in src/assistant/conversation/feedbackStore.js).
+model AssistantFeedback {
+  id         BigInt   @id @default(autoincrement())
+  user_id    String
+  message_id BigInt?
+  rating     String
+  reason     String?
+  comment    String?
+  snapshot   Json     @default("{}")
+  created_at DateTime @default(now()) @db.Timestamptz
+  updated_at DateTime @default(now()) @db.Timestamptz
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  message    AssistantMessage? @relation(fields: [message_id], references: [id], onDelete: SetNull)
+  @@unique([user_id, message_id], map: "assistant_feedback_user_message")
+  @@index([created_at(sort: Desc)], map: "assistant_feedback_recent")
+  @@index([user_id, updated_at(sort: Desc)], map: "assistant_feedback_rate")
+}
+
+// Offline answer quality results (raw SQL in src/assistant/evaluation/store.js). Scores and routing metadata only, never text.
+model AssistantEvaluation {
+  id             BigInt    @id @default(autoincrement())
+  message_id     BigInt?
+  evaluator      String
+  status         String
+  score          Float?    @db.Real
+  checks         Json      @default("{}")
+  tags           String[]  @default([])
+  answer_code    String?
+  answer_outcome String?
+  answer_tool    String?
+  scores         Json?
+  model          String?
+  prompt_version String?
+  cost_micros    BigInt?
+  explanation    String?
+  created_at     DateTime  @default(now()) @db.Timestamptz
+  message        AssistantMessage? @relation(fields: [message_id], references: [id], onDelete: SetNull)
+  @@unique([message_id, evaluator], map: "assistant_evaluation_message_evaluator")
+  @@index([evaluator, created_at(sort: Desc)], map: "assistant_evaluation_recent")
+}

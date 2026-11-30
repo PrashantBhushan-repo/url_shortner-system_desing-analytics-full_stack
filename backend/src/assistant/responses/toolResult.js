@@ -28,6 +28,7 @@
  */
 
 import { hasTool, toolDefinition } from '../tools/registry.js';
+import { filterOutput } from '../generation/outputFilter.js';
 
 /** Plugin tools (defineTool) carry their own fields and optional summarize(). */
 const pluginTool = name => {
@@ -56,6 +57,15 @@ const RESULT_FIELDS = {
 // Write tools (createShortLink, updateLink, deactivateLink, generateLinkQr)
 // always use the deterministic template path.
 const SYNTHESIS_ELIGIBLE = new Set(Object.keys(RESULT_FIELDS));
+
+// ─── When narration is worth an LLM call (A7, ASSISTANT_TOOL_NARRATION=auto) ──
+// Fact lookups ("how many clicks on abc?", "what plan am I on?", "list my links") are fully answered by the template:
+// the numbers come straight from the tool and the data card is shown below the message, so a second LLM call would
+// only add latency and cost. Narration is used when the user asks for interpretation, a comparison or advice.
+const INTERPRETIVE = /\b(why|explain|compare|comparison|versus|vs\.?|better|best|worse|worst|should i|recommend|suggest|advice|improve|trend|insight|interpret|analy[sz]e|summari[sz]e|what does (?:this|that|it) mean|meaning|tell me more|break(?:\s*it)?\s*down|growth|drop(?:ped)?|increase|decrease)\b/i;
+export function needsNarration(question) {
+  return INTERPRETIVE.test(String(question ?? '').slice(0, 2000));
+}
 
 // ─── Synthesis system prompt ──────────────────────────────────────────────────
 const TOOL_SYNTHESIS_PROMPT =
@@ -174,7 +184,9 @@ function safeToolPayload(name, data) {
  * @param {object}   context   { requestId, actorHash, signal }
  * @returns {Promise<string>}  Natural message string
  */
-export async function synthesizeToolResult(name, data, question, provider, context) {
+export async function synthesizeToolResult(name, data, question, provider, context, { mode = 'true' } = {}) {
+  // auto: only interpretive questions pay for narration; fact lookups get the template (0 LLM calls).
+  if (mode === 'auto' && !needsNarration(question)) return toolResultMessage(name, data);
   // Skip synthesis for write operations — their messages must be exact.
   if (!SYNTHESIS_ELIGIBLE.has(name) && !pluginTool(name)) return toolResultMessage(name, data);
   // A plugin with its own summarize() is already deterministic and instant.
@@ -191,7 +203,8 @@ export async function synthesizeToolResult(name, data, question, provider, conte
     const message = await provider.synthesizeToolResult({ question, toolName: name, data: payload }, context);
     // Validate: must be a non-empty string under 2000 chars.
     if (typeof message === 'string' && message.trim() && message.length <= 2000) {
-      return message.trim();
+      // A5: model-written narration passes the same output redactor as knowledge answers.
+      return filterOutput(message.trim(), 'tool_narration');
     }
     return toolResultMessage(name, data);
   } catch {
