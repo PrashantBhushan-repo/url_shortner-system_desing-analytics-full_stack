@@ -35,11 +35,14 @@ import prisma from './config/prismaClient.js';
 import { getRedisClient, isRedisReady } from './config/redisClient.js';
 import { checkReadiness } from './utils/readiness.js';
 import { metricsMiddleware } from "./middlewares/metrics.middleware.js";
+import { requestScopeMiddleware } from "./utils/requestScope.js";
 
 const app = express();
 
 app.set("trust proxy", config.trustProxy);
 app.use(metricsMiddleware);
+// One memo per request (plan lookups read once per request, never shared between requests): C16.
+app.use(requestScopeMiddleware);
 
 app.use(
   helmet({

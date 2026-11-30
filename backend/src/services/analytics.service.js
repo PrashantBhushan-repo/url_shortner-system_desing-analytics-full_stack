@@ -1,9 +1,11 @@
 import { analyticsWindow, fillTimeBuckets } from "../utils/analyticsWindow.js";
-import { observePrismaQuery } from '../telemetry/database.js';
-import { PrismaClient } from "../generated/prisma/index.js";
+import { observePrismaQuery, registerPrismaMetrics, withSlowQueryContext } from '../telemetry/database.js';
+import { PrismaClient, Prisma } from "../generated/prisma/index.js";
 
-const prisma = new PrismaClient({ log: [{ level: 'query', emit: 'event' }] });
-prisma.$on?.('query', observePrismaQuery);
+const basePrisma = new PrismaClient({ log: [{ level: 'query', emit: 'event' }] });
+basePrisma.$on?.('query', observePrismaQuery);
+registerPrismaMetrics(basePrisma, 'analytics');
+const prisma = withSlowQueryContext(basePrisma);
 
 // Helper to convert BigInts to numbers recursively (safe up to 9 quadrillion)
 const serialize = (obj) => {
@@ -96,94 +98,51 @@ export const getUrlGeo = async (urlId, range = "7d", cutoff = null) => {
   });
 };
 
+// Counts per value of one or more columns for one link and period. COUNT(*) (not COUNT(id) as Prisma's groupBy
+// wrote) so Postgres can answer from the covering index alone without visiting the table (F29, report Stage 3).
+// Column names are fixed strings from this file, never user input.
+const countBy = (id, start, end, columns, { limit, notNull } = {}) => {
+  const cols = Prisma.raw(columns.map((c) => `"${c}"`).join(", "));
+  return prisma.$queryRaw`
+    SELECT ${cols}, COUNT(*)::int AS count FROM "Click"
+    WHERE url_id = ${id} AND clicked_at >= ${start} AND clicked_at <= ${end}
+    ${notNull ? Prisma.raw(`AND "${notNull}" IS NOT NULL`) : Prisma.empty}
+    GROUP BY ${cols} ORDER BY count DESC ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`;
+};
+
 // 4. Device and browser breakdown
 export const getUrlDevices = async (urlId, range = "7d", cutoff = null) => {
   const { start, end } = parseRange(range, cutoff);
-  const urlBigIntId = BigInt(urlId);
-
-  const devices = await prisma.click.groupBy({
-    by: ["device_type"],
-    where: {
-      url_id: urlBigIntId,
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-  });
-
-  const browsers = await prisma.click.groupBy({
-    by: ["browser"],
-    where: {
-      url_id: urlBigIntId,
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-  });
-
-  const platforms = await prisma.click.groupBy({
-    by: ["operating_system"],
-    where: {
-      url_id: urlBigIntId,
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-  });
-
+  const id = BigInt(urlId);
+  const [devices, browsers, platforms] = await Promise.all([
+    countBy(id, start, end, ["device_type"]),
+    countBy(id, start, end, ["browser"]),
+    countBy(id, start, end, ["operating_system"]),
+  ]);
   return serialize({
-    devices: devices.map(d => ({ name: d.device_type || "Desktop", count: d._count.id })),
-    browsers: browsers.map(b => ({ name: b.browser || "Unknown", count: b._count.id })),
-    platforms: platforms.map(p => ({ name: p.operating_system || "Unknown", count: p._count.id })),
+    devices: devices.map(d => ({ name: d.device_type || "Desktop", count: d.count })),
+    browsers: browsers.map(b => ({ name: b.browser || "Unknown", count: b.count })),
+    platforms: platforms.map(p => ({ name: p.operating_system || "Unknown", count: p.count })),
   });
 };
 
 // 5. Referrer and UTM breakdown
 export const getUrlReferrers = async (urlId, range = "7d", cutoff = null) => {
   const { start, end } = parseRange(range, cutoff);
-  const urlBigIntId = BigInt(urlId);
-
-  const referrers = await prisma.click.groupBy({
-    by: ["referer_host"],
-    where: {
-      url_id: urlBigIntId,
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-    take: 10,
-  });
-
-  const siteLocations = await prisma.click.groupBy({
-    by: ["referer_host", "country"],
-    where: {
-      url_id: urlBigIntId,
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-    take: 20,
-  });
-
-  const utmSources = await prisma.click.groupBy({
-    by: ["utm_source"],
-    where: {
-      url_id: urlBigIntId,
-      utm_source: { not: null },
-      clicked_at: { gte: start, lte: end },
-    },
-    _count: { id: true },
-    orderBy: { _count: { id: "desc" } },
-  });
-
+  const id = BigInt(urlId);
+  const [referrers, siteLocations, utmSources] = await Promise.all([
+    countBy(id, start, end, ["referer_host"], { limit: 10 }),
+    countBy(id, start, end, ["referer_host", "country"], { limit: 20 }),
+    countBy(id, start, end, ["utm_source"], { notNull: "utm_source" }),
+  ]);
   return serialize({
-    referrers: referrers.map(r => ({ host: r.referer_host || "Direct", count: r._count.id })),
+    referrers: referrers.map(r => ({ host: r.referer_host || "Direct", count: r.count })),
     siteLocations: siteLocations.map(sl => ({
       site: sl.referer_host || "Direct",
       country: sl.country || "Unknown",
-      count: sl._count.id
+      count: sl.count
     })),
-    sources: utmSources.map(s => ({ source: s.utm_source, count: s._count.id })),
+    sources: utmSources.map(s => ({ source: s.utm_source, count: s.count })),
   });
 };
 

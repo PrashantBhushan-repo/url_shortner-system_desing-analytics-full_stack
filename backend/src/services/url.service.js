@@ -6,6 +6,7 @@ import {
   updateUrl,
   deactivateUrl,
   listUrlsForUser,
+  listUrlsPageForUser,
   findById,
 } from "../repositories/url.repository.js";
 
@@ -253,6 +254,29 @@ export const deactivateShortUrl = async (shortCode, user = null) => {
 export const listUserUrls = async (user = null) => {
   const urls = await listUrlsForUser(user?.id ?? null, user?.role ?? "USER");
   return formatUrls(urls);
+};
+
+// One page of the user's saved links + dashboard summary (F19). Inputs are clamped; an out-of-range page returns
+// the last page. Each link has the same shape as listUserUrls.
+export const listUserUrlsPage = async (userId, { page = 1, pageSize = 10, search = "", status = "All", sort = "newest" } = {}) => {
+  const size = Math.min(100, Math.max(1, Number.parseInt(pageSize, 10) || 10));
+  const options = {
+    pageSize: size,
+    search: String(search || "").trim().slice(0, 200).toLowerCase(),
+    status: ["All", "Active", "Expired"].includes(status) ? status : "All",
+    sort: ["newest", "oldest", "clicks"].includes(sort) ? sort : "newest",
+    baseUrl: config.baseUrl,
+  };
+  let current = Math.max(1, Number.parseInt(page, 10) || 1);
+  let result = await listUrlsPageForUser(userId, { ...options, page: current });
+  const totalPages = Math.max(1, Math.ceil(result.total / size));
+  if (current > totalPages) { current = totalPages; result = await listUrlsPageForUser(userId, { ...options, page: current }); }
+  const stats = result.stats || {};
+  return {
+    urls: await formatUrls(result.rows || []),
+    page: current, pageSize: size, total: result.total, totalPages,
+    stats: { saved: Number(stats.saved || 0), active: Number(stats.active || 0), expired: Number(stats.expired || 0), clicks: Number(stats.clicks || 0) },
+  };
 };
 
 export const getUrlById = async (id, user = null) => {

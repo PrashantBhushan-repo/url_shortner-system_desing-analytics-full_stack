@@ -9,7 +9,7 @@ mock.module('../src/repositories/url.repository.js',{namedExports:{
   findByShortCodeForUser:async(_code,user)=>user==='owner'?(ownedRecord||row):null,
   shortCodeExists:async()=>false,
   updateUrl:async(...args)=>{updates=args;return {...row,long_url:args[1],short_code:args[2],expires_at:args[4]};},
-  deactivateUrl:async()=>true,listUrlsForUser:async()=>[],findById:async()=>record,
+  deactivateUrl:async()=>true,listUrlsForUser:async()=>[],listUrlsPageForUser:async()=>({items:[],total:0}),findById:async()=>record,
 }});
 mock.module('../src/services/cache.service.js',{namedExports:{getCachedUrl:async()=>cached,setCachedUrl:async(_code,value)=>{cached=value;},invalidateCache:async code=>invalidated.push(code)}});
 mock.module('../src/services/planLimitService.js',{namedExports:{validateUrlGating:async(_id,params)=>{gating=params;return {expiresAt:params.expiresAt??new Date('2027-01-01')};}}});

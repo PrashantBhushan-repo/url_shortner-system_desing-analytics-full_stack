@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   shortenUrl,
   getUrlStats,
-  listUserUrls,
+  listUserUrlsPage,
   updateShortUrl,
   deactivateShortUrl,
   getUrlHealthStatus,
@@ -193,7 +193,8 @@ export const registerUrlTools = (server, userContext) => {
       const toolName = "list_links";
 
       try {
-        const result = await listUserUrls(userContext.userId, { page, limit, search: search.trim() });
+        // Was listUserUrls(userId, …): it expects a user object and ignores paging, so this always returned 0 links (F30).
+        const result = await listUserUrlsPage(userContext.userId, { page, pageSize: limit, search: search.trim() });
         const latencyMs = performance.now() - startTime;
 
         mcpLogger.logInvocation({

@@ -1,0 +1,241 @@
+# Benchmark stack: an isolated copy of the app for load testing.
+# - Separate Compose project ("pburls-bench"): its own database, Redis and network,
+#   so dev data and the dev containers are never touched.
+# - Production mode (runtime image, plain node). Default limits = profile P ("local max"):
+#   what this laptop can give with a safety margin (5.5 CPU / ~4.4 GB used of a 6 CPU / 5 GB
+#   budget): the size to buy for production. Profile S (one t3.small) is bench/profile-s.env.
+#   Override any value per run with BENCH_* variables.
+# - All data lives in named Docker volumes, i.e. inside Docker's data disk on D:
+#   (D:\DockerDesktop\wsl\disk\docker_data.vhdx). Dumps and GeoIP come from D:\bench.
+#
+# Build from a copy on D: (OneDrive files cannot be built): powershell -ExecutionPolicy Bypass -File bench/sync-src.ps1
+# Start:  docker compose -f compose.bench.yml --env-file .env.development up -d --build
+# Stop:   docker compose -f compose.bench.yml --env-file .env.development down
+# Details and the reasons for every number: docs/benchmarks/PERFORMANCE_REPORT.md (sections 2.4 and 6).
+name: pburls-bench
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DISABLE_CHILD_WORKER: "true"
+  OTEL_SDK_DISABLED: "true"
+  OBSERVABILITY_ENABLED: "false"
+  ASSISTANT_KNOWLEDGE_AUTO_SYNC: "false"
+  # Seeded links must not have their destinations requested (finding F15).
+  LINK_HEALTH_CHECK_ENABLED: "false"
+  REDIS_URL: redis://redis:6379
+  # Rate limits raised: k6 sends everything from one IP, which the normal limits would block.
+  REDIRECT_RATE_LIMIT_MAX: "100000000"
+  CREATE_URL_RATE_LIMIT_MAX: "100000000"
+  GEOIP_DATABASE_PATH: /geoip/GeoLite2-City.mmdb
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: pburls_bench
+  # Production-mode config checks need these; test-only values (.test is a reserved, non-public domain).
+  BYPASS_EMAIL_ERROR: "false"
+  BASE_URL: https://bench.pburls.test
+  CLIENT_URL: https://bench.pburls.test
+  # .env.development sets Windows engine targets for native dev; containers are Linux.
+  PRISMA_CLI_BINARY_TARGETS: debian-openssl-3.0.x
+  # AI assistant (docs/assistant/IMPROVEMENT_PLAN.md, B2). .env.development enables the assistant with REAL Gemini keys;
+  # the bench must never spend API money, so the simulated provider is forced here (generation/simulatedGemini.js).
+  ASSISTANT_PROVIDER: simulated
+  ASSISTANT_SIMULATED_PROVIDER_ACK: not-for-real-users
+  # A8: deterministic answer evaluation (no LLM, no cost) runs in the worker on the bench stack.
+  ASSISTANT_EVAL_ENABLED: "true"
+  ASSISTANT_EVAL_INTERVAL_MINUTES: "5"
+  # Matches the simulated knowledge release (scripts/assistant-knowledge-simulated.mjs): fake vectors use their own
+  # embedding revision so they can never mix with real ones.
+  ASSISTANT_EMBEDDING_REVISION: simulated-1
+  # Knowledge reads go to the bench database, never to the dev database named in .env.development.
+  ASSISTANT_KNOWLEDGE_READ_DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench
+  # Assistant admission limits at their maximum allowed values (gateway/settings.js), so load tests measure capacity
+  # rather than these protections. Daily budgets high enough for repeated runs (simulated: no money is spent).
+  ASSISTANT_IP_PER_MINUTE: "1000"
+  ASSISTANT_IP_CONCURRENCY: "20"
+  ASSISTANT_GLOBAL_CONCURRENCY: "100"
+  ASSISTANT_GLOBAL_PER_DAY: "100000"
+  ASSISTANT_USER_PER_MINUTE: "200"
+  ASSISTANT_USER_PER_DAY: "10000"
+  ASSISTANT_GUEST_PER_MINUTE: "100"
+  ASSISTANT_GUEST_PER_DAY: "1000"
+  ASSISTANT_DAILY_TOKEN_BUDGET: "100000000"   # gateway/settings.js maximum
+  ASSISTANT_DAILY_COST_MICROS: "1000000000"
+  ASSISTANT_ACTOR_DAILY_TOKEN_BUDGET: "100000000"
+  ASSISTANT_ACTOR_DAILY_COST_MICROS: "100000000"
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:88164492558c9773a1e17a8305abaca7863e05b3d8bbcdb792774890a2047e06
+    cpus: ${BENCH_DB_CPUS:-2.0}
+    mem_limit: ${BENCH_DB_MEM:-2g}
+    memswap_limit: ${BENCH_DB_MEM:-2g}
+    # Parallel queries share data through /dev/shm. 256m failed on the stage M rollups
+    # ("could not resize shared memory segment"); Docker's default is only 64m (finding F21).
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=${BENCH_PG_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${BENCH_PG_EFFECTIVE_CACHE:-1536MB}
+      - -c
+      - work_mem=${BENCH_PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${BENCH_PG_MAINTENANCE_MEM:-256MB}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_temp_files=10MB
+      - -c
+      - log_checkpoints=on
+    environment:
+      POSTGRES_DB: pburls_bench
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    ports: ["127.0.0.1:5436:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d pburls_bench"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - bench_pg_data:/var/lib/postgresql/data
+      # Dumps go to a named volume (inside Docker's disk on D:): writing through the D:\ folder
+      # share from Linux was very slow (stage S dump: 18 min for 56 MB). Copy one out with `docker cp` if needed.
+      - bench_dumps:/bench/dumps
+
+  redis:
+    image: redis:alpine
+    cpus: ${BENCH_REDIS_CPUS:-0.5}
+    mem_limit: ${BENCH_REDIS_MEM:-512m}
+    memswap_limit: ${BENCH_REDIS_MEM:-512m}
+    # Same settings as production; noeviction because BullMQ jobs must never be evicted.
+    command: [redis-server, --appendonly, "yes", --appendfsync, everysec, --maxmemory, "${BENCH_REDIS_MAXMEMORY:-384mb}", --maxmemory-policy, noeviction, --slowlog-log-slower-than, "10000", --slowlog-max-len, "256", --latency-monitor-threshold, "100"]
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - bench_redis_data:/data
+
+  # One-off: create the schema and the plan rows, then exit. Same migration image and script
+  # as production (scripts/migrate.mjs): prisma migrate deploy, then seed plans if empty.
+  migrate:
+    build:
+      context: ${BENCH_SRC:-D:/bench/src}/backend
+      target: migration
+    image: pburls-bench-migrate
+    env_file: [./.env.development, D:/bench/bench.env]
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
+  backend:
+    build:
+      context: ${BENCH_SRC:-D:/bench/src}/backend
+      target: runtime
+    image: pburls-bench-backend
+    cpus: ${BENCH_BACKEND_CPUS:-1.5}
+    mem_limit: ${BENCH_BACKEND_MEM:-1g}
+    memswap_limit: ${BENCH_BACKEND_MEM:-1g}
+    env_file: [./.env.development, D:/bench/bench.env]
+    environment:
+      <<: *app-env
+      # Pool size per Prisma client in this process (see report section 2.10).
+      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench?connection_limit=${BENCH_BACKEND_POOL:-10}&pool_timeout=10
+      ASSISTANT_KNOWLEDGE_DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench
+      PORT: "5000"
+      METRICS_PORT: "9464"
+      OTEL_SERVICE_NAME: pburls-backend   # same names as production, so the PBUrls dashboards match
+      NODE_OPTIONS: --max-old-space-size=${BENCH_BACKEND_HEAP_MB:-768}
+    ports: ["127.0.0.1:9466:9464"]
+    volumes:
+      - D:/bench/geoip:/geoip:ro
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+
+  # Role split (Stage 5, C17): a second copy of the backend that serves only redirects (Nginx sends /r/ here when
+  # compose.bench-split.yml is added). Same image and code; its own CPU/memory limits; started only with
+  # --profile split. Without the split nothing changes: this service does not exist and Nginx sends /r/ to backend.
+  redirect:
+    image: pburls-bench-backend
+    profiles: [split]
+    cpus: ${BENCH_REDIRECT_CPUS:-0.75}
+    mem_limit: ${BENCH_REDIRECT_MEM:-512m}
+    memswap_limit: ${BENCH_REDIRECT_MEM:-512m}
+    env_file: [./.env.development, D:/bench/bench.env]
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench?connection_limit=${BENCH_BACKEND_POOL:-10}&pool_timeout=10
+      ASSISTANT_KNOWLEDGE_DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench
+      PORT: "5000"
+      METRICS_PORT: "9464"
+      OTEL_SERVICE_NAME: pburls-redirect
+      NODE_OPTIONS: --max-old-space-size=${BENCH_REDIRECT_HEAP_MB:-384}
+    volumes:
+      - D:/bench/geoip:/geoip:ro
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  worker:
+    image: pburls-bench-backend
+    cpus: ${BENCH_WORKER_CPUS:-1.0}
+    mem_limit: ${BENCH_WORKER_MEM:-768m}
+    memswap_limit: ${BENCH_WORKER_MEM:-768m}
+    command: [node, worker/index.js]
+    env_file: [./.env.development, D:/bench/bench.env]
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench?connection_limit=${BENCH_WORKER_POOL:-12}&pool_timeout=10
+      ASSISTANT_KNOWLEDGE_DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/pburls_bench
+      METRICS_PORT: "9465"
+      IS_CHILD_WORKER: "true"
+      OTEL_SERVICE_NAME: pburls-worker
+      NODE_OPTIONS: --max-old-space-size=${BENCH_WORKER_HEAP_MB:-512}
+    ports: ["127.0.0.1:9467:9465"]
+    volumes:
+      - D:/bench/geoip:/geoip:ro
+    # Same check as production: the image's default checks the backend's /ready, which the worker doesn't serve.
+    healthcheck:
+      test: [CMD, node, scripts/healthcheck.mjs, --worker]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      backend: {condition: service_started}
+
+  # Built frontend + Nginx: the same front door as production (routes /r/, /api/, /socket.io/ to backend).
+  nginx:
+    build:
+      context: ${BENCH_SRC:-D:/bench/src}/frontend
+      args: {VITE_API_URL: /api}
+    image: pburls-bench-frontend
+    cpus: ${BENCH_NGINX_CPUS:-0.5}
+    mem_limit: ${BENCH_NGINX_MEM:-128m}
+    memswap_limit: ${BENCH_NGINX_MEM:-128m}
+    ports: ["127.0.0.1:8080:80"]
+    depends_on: [backend]
+
+volumes:
+  bench_pg_data:
+  bench_redis_data:
+  bench_dumps:

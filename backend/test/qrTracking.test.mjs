@@ -9,7 +9,7 @@ import {passwordRedirectUrl} from '../../frontend/src/services/linkModel.js';
 const events=[];
 let passwordHash=null;
 const noop=async()=>{};
-mock.module('../src/services/url.service.js',{namedExports:{shortenUrl:noop,getOriginalUrl:async()=>({id:'42',longUrl:'https://example.com/destination',passwordHash,customDomainId:null,trackingEnabled:false}),getUrlStats:noop,deactivateShortUrl:noop,updateShortUrl:noop,listUserUrls:noop,getUrlHealthStatus:noop,getUrlById:noop,generateUrlQrCode:noop}});
+mock.module('../src/services/url.service.js',{namedExports:{shortenUrl:noop,listUserUrlsPage:noop,getOriginalUrl:async()=>({id:'42',longUrl:'https://example.com/destination',passwordHash,customDomainId:null,trackingEnabled:false}),getUrlStats:noop,deactivateShortUrl:noop,updateShortUrl:noop,listUserUrls:noop,getUrlHealthStatus:noop,getUrlById:noop,generateUrlQrCode:noop}});
 mock.module('../src/queues/clickQueue.js',{namedExports:{addClickJob:async value=>{events.push(value);}}});
 mock.module('../src/config/config.js',{namedExports:{config:{baseUrl:'http://localhost:5173',clientUrl:'http://localhost:5173',nodeEnv:'test'}}});
 mock.module('../src/config/prismaClient.js',{defaultExport:{}});

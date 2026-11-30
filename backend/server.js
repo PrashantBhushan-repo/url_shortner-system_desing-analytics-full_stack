@@ -6,6 +6,7 @@ import { fork } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
 import { startMetricsServer } from "./src/telemetry/metrics.js";
+import { flushClickBuffer } from "./src/queues/clickQueue.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,6 +62,8 @@ const startServer = async () => {
     if (workerProcess) workerProcess.kill("SIGTERM");
     io.close();
     server.close(async () => {
+      // Queue the clicks still collected in memory (C10) before closing connections, so a normal shutdown loses none.
+      await flushClickBuffer().catch((err) => console.error("Click buffer flush failed:", err.message));
       closeAssistantGateway();
       await closeRedisConnection();
       await shutdownTelemetry();

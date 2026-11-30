@@ -5,6 +5,7 @@ import {
   deactivateShortUrl,
   updateShortUrl as updateShortUrlService,
   listUserUrls,
+  listUserUrlsPage,
   getUrlHealthStatus,
   getUrlById,
   generateUrlQrCode,
@@ -177,6 +178,16 @@ export const deleteShortUrl = async (req, res, next) => {
 
 export const fetchUserUrls = async (req, res, next) => {
   try {
+    // ?page=… → one page + summary (the dashboard since Stage 5, F19). Without it: the old full list, kept for
+    // existing clients (it returns every link and should not be used for large accounts).
+    if (req.query.page !== undefined) {
+      const { page, pageSize, q, status, sort } = req.query;
+      const result = await listUserUrlsPage(req.user.id, { page, pageSize, search: q, status, sort });
+      return res.status(200).json({
+        success: true, data: result.urls,
+        page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages, stats: result.stats,
+      });
+    }
     const urls = await listUserUrls(req.user);
 
     res.status(200).json({

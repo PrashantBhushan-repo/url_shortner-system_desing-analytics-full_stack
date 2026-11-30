@@ -2,6 +2,7 @@ import prisma from "../config/prismaClient.js";
 import { getRedisClient, isRedisReady } from "../config/redisClient.js";
 import { PlanLimitError } from "../utils/AppError.js";
 import { isDomainReady } from './customDomain.service.js';
+import { requestScope } from '../utils/requestScope.js';
 
 const REDIS_PREFIX = "plan:";
 const CACHE_TTL = 300; // 5 minutes in seconds
@@ -11,7 +12,17 @@ const CACHE_TTL = 300; // 5 minutes in seconds
  * Entitlements are read from PostgreSQL so a failed Redis invalidation cannot
  * preserve access after a refund, expiry, or administrative plan change.
  */
-export const getActiveSubscription = async (userId, { db = prisma, cache = true } = {}) => {
+export const getActiveSubscription = async (userId, options = {}) => {
+  // Within one HTTP request, the first read is reused (C16, src/utils/requestScope.js). Reads inside a database
+  // transaction (a different db client) are never shared. Nothing is reused across requests, so the rule above holds.
+  const memo = (options.db ?? prisma) === prisma ? requestScope.getStore()?.subscriptions : null;
+  if (memo?.has(userId)) return memo.get(userId);
+  const pending = loadActiveSubscription(userId, options);
+  if (memo) { memo.set(userId, pending); pending.catch(() => memo.delete(userId)); }
+  return pending;
+};
+
+const loadActiveSubscription = async (userId, { db = prisma, cache = true } = {}) => {
   const cacheKey = `${REDIS_PREFIX}${userId}`;
   const redis = getRedisClient();
 

@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 826" width="980" height="826" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" role="img" aria-label="T4 Create link after C15 (no lock for unlimited plans) + C16 (plan read once per request)">
+<rect width="980" height="826" fill="#ffffff"/>
+<text x="78" y="34" fill="#191919" font-size="19" font-weight="700">T4 Create link after C15 (no lock for unlimited plans) + C16 (plan read once per request)</text>
+<text x="78" y="56" fill="#666666" font-size="12">Profile P, 1M links / 10M clicks, random Pro/Business users. Capacity 300 creates/s (was 100). Queries per create 13.7 -> 6.9.</text>
+<text x="78" y="810" fill="#666666" font-size="11">Run 20261129-130419-t4-create-link-M-c16-request-memo-r1 · pass = p95 ≤ 100 ms, errors &lt; 1%, ≥95% of target completed · source: k6 summary.json (latency) + Prometheus (CPU)</text>
+<rect x="754.8" y="84" width="91.20000000000005" height="650" fill="rgba(10,172,35,0.10)"/>
+<line x1="78" x2="830" y1="282" y2="282" stroke="#e6e6e6"/>
+<text x="70" y="282" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">0</text>
+<line x1="78" x2="830" y1="224.42424242424244" y2="224.42424242424244" stroke="#e6e6e6"/>
+<text x="70" y="224.42424242424244" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">100</text>
+<line x1="78" x2="830" y1="166.84848484848484" y2="166.84848484848484" stroke="#e6e6e6"/>
+<text x="70" y="166.84848484848484" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">200</text>
+<line x1="78" x2="830" y1="109.27272727272728" y2="109.27272727272728" stroke="#e6e6e6"/>
+<text x="70" y="109.27272727272728" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">300</text>
+<text x="78" y="78" fill="#191919" font-size="13" font-weight="600" text-anchor="start">Requests per second: sent by k6 (dashed) vs completed by the app</text>
+<path d="M78.0,276.2L228.4,267.6L378.8,253.2L529.2,224.4L679.6,166.8L830.0,109.3" fill="none" stroke="#8c8c8c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 4"/>
+<path d="M78.0,276.2L228.4,267.6L378.8,253.2L529.2,224.4L679.6,166.8L830.0,109.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="276.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 1: target 10, completed 10 req/s</title></circle>
+<circle cx="228.4" cy="267.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 2: target 25, completed 25 req/s</title></circle>
+<circle cx="378.8" cy="253.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 3: target 50, completed 50 req/s</title></circle>
+<circle cx="529.2" cy="224.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 4: target 100, completed 100 req/s</title></circle>
+<circle cx="679.6" cy="166.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 5: target 200, completed 200 req/s</title></circle>
+<circle cx="830.0" cy="109.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 6: target 300, completed 300 req/s</title></circle>
+<text x="840" y="109.27272727272728" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">completed</text>
+<text x="840" y="95.27272727272728" fill="#666666" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">sent (target)</text>
+<line x1="78" x2="830" y1="518" y2="518" stroke="#e6e6e6"/>
+<text x="70" y="518" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">10 ms</text>
+<line x1="78" x2="830" y1="423" y2="423" stroke="#e6e6e6"/>
+<text x="70" y="423" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">100 ms</text>
+<line x1="78" x2="830" y1="328" y2="328" stroke="#e6e6e6"/>
+<text x="70" y="328" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">1 s</text>
+<text x="78" y="314" fill="#191919" font-size="13" font-weight="600" text-anchor="start">Response time (log scale): p95 and p99, measured by k6</text>
+<line x1="78" x2="830" y1="423" y2="423" stroke="#dc3c3d" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="84" y="417" fill="#dc3c3d" font-size="11" font-weight="400" text-anchor="start">target: p95 ≤ 100 ms</text>
+<path d="M78.0,498.3L228.4,504.1L378.8,506.3L529.2,506.5L679.6,465.5L830.0,402.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M78.0,503.6L228.4,509.6L378.8,512.7L529.2,518.0L679.6,505.7L830.0,425.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="498.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 1 (10 req/s): p99 16 ms</title></circle>
+<circle cx="78.0" cy="503.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 1 (10 req/s): p95 14 ms</title></circle>
+<circle cx="228.4" cy="504.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 2 (25 req/s): p99 14 ms</title></circle>
+<circle cx="228.4" cy="509.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 2 (25 req/s): p95 12 ms</title></circle>
+<circle cx="378.8" cy="506.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 3 (50 req/s): p99 13 ms</title></circle>
+<circle cx="378.8" cy="512.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 3 (50 req/s): p95 11 ms</title></circle>
+<circle cx="529.2" cy="506.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 4 (100 req/s): p99 13 ms</title></circle>
+<circle cx="529.2" cy="518.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 4 (100 req/s): p95 10 ms</title></circle>
+<circle cx="679.6" cy="465.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 5 (200 req/s): p99 36 ms</title></circle>
+<circle cx="679.6" cy="505.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 5 (200 req/s): p95 13 ms</title></circle>
+<circle cx="830.0" cy="402.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 6 (300 req/s): p99 164 ms</title></circle>
+<circle cx="830.0" cy="425.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 6 (300 req/s): p95 94 ms</title></circle>
+<text x="840" y="402.6106055067396" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">p99</text>
+<text x="840" y="425.75379254984114" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">p95</text>
+<line x1="78" x2="830" y1="734" y2="734" stroke="#e6e6e6"/>
+<text x="70" y="734" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">0%</text>
+<line x1="78" x2="830" y1="695.3636363636364" y2="695.3636363636364" stroke="#e6e6e6"/>
+<text x="70" y="695.3636363636364" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">25%</text>
+<line x1="78" x2="830" y1="656.7272727272727" y2="656.7272727272727" stroke="#e6e6e6"/>
+<text x="70" y="656.7272727272727" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">50%</text>
+<line x1="78" x2="830" y1="618.0909090909091" y2="618.0909090909091" stroke="#e6e6e6"/>
+<text x="70" y="618.0909090909091" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">75%</text>
+<line x1="78" x2="830" y1="579.4545454545455" y2="579.4545454545455" stroke="#bdbdbd" stroke-dasharray="3 3"/>
+<text x="70" y="579.4545454545455" fill="#666666" font-size="11" font-weight="400" text-anchor="end" dominant-baseline="middle">100%</text>
+<text x="78" y="550" fill="#191919" font-size="13" font-weight="600" text-anchor="start">CPU used by each container, as % of its Docker limit (100% = that part is the bottleneck)</text>
+<path d="M78.0,723.6L228.4,714.8L378.8,700.6L529.2,678.4L679.6,628.4L830.0,593.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="723.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 1 (10 req/s): backend CPU 7% of its limit</title></circle>
+<circle cx="228.4" cy="714.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 2 (25 req/s): backend CPU 12% of its limit</title></circle>
+<circle cx="378.8" cy="700.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 3 (50 req/s): backend CPU 22% of its limit</title></circle>
+<circle cx="529.2" cy="678.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 4 (100 req/s): backend CPU 36% of its limit</title></circle>
+<circle cx="679.6" cy="628.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 5 (200 req/s): backend CPU 68% of its limit</title></circle>
+<circle cx="830.0" cy="593.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Step 6 (300 req/s): backend CPU 91% of its limit</title></circle>
+<path d="M78.0,731.4L228.4,729.3L378.8,726.2L529.2,721.4L679.6,709.6L830.0,695.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="731.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 1 (10 req/s): db CPU 2% of its limit</title></circle>
+<circle cx="228.4" cy="729.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 2 (25 req/s): db CPU 3% of its limit</title></circle>
+<circle cx="378.8" cy="726.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 3 (50 req/s): db CPU 5% of its limit</title></circle>
+<circle cx="529.2" cy="721.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 4 (100 req/s): db CPU 8% of its limit</title></circle>
+<circle cx="679.6" cy="709.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 5 (200 req/s): db CPU 16% of its limit</title></circle>
+<circle cx="830.0" cy="695.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>Step 6 (300 req/s): db CPU 25% of its limit</title></circle>
+<path d="M78.0,732.5L228.4,732.5L378.8,732.6L529.2,732.7L679.6,732.3L830.0,732.4" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="732.5" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Step 1 (10 req/s): worker CPU 1% of its limit</title></circle>
+<circle cx="228.4" cy="732.5" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Step 2 (25 req/s): worker CPU 1% of its limit</title></circle>
+<circle cx="378.8" cy="732.6" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Step 3 (50 req/s): worker CPU 1% of its limit</title></circle>
+<circle cx="529.2" cy="732.7" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Step 4 (100 req/s): worker CPU 1% of its limit</title></circle>
+<circle cx="679.6" cy="732.3" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Step 5 (200 req/s): worker CPU 1% of its limit</title></circle>
+<circle cx="830.0" cy="732.4" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Step 6 (300 req/s): worker CPU 1% of its limit</title></circle>
+<path d="M78.0,730.4L228.4,728.6L378.8,725.9L529.2,721.3L679.6,713.2L830.0,705.1" fill="none" stroke="#f2a600" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="730.4" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>Step 1 (10 req/s): redis CPU 2% of its limit</title></circle>
+<circle cx="228.4" cy="728.6" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>Step 2 (25 req/s): redis CPU 3% of its limit</title></circle>
+<circle cx="378.8" cy="725.9" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>Step 3 (50 req/s): redis CPU 5% of its limit</title></circle>
+<circle cx="529.2" cy="721.3" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>Step 4 (100 req/s): redis CPU 8% of its limit</title></circle>
+<circle cx="679.6" cy="713.2" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>Step 5 (200 req/s): redis CPU 13% of its limit</title></circle>
+<circle cx="830.0" cy="705.1" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>Step 6 (300 req/s): redis CPU 19% of its limit</title></circle>
+<path d="M78.0,732.4L228.4,730.7L378.8,728.2L529.2,723.5L679.6,714.7L830.0,703.7" fill="none" stroke="#ee7fac" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="732.4" r="4" fill="#ee7fac" stroke="#ffffff" stroke-width="2"><title>Step 1 (10 req/s): nginx CPU 1% of its limit</title></circle>
+<circle cx="228.4" cy="730.7" r="4" fill="#ee7fac" stroke="#ffffff" stroke-width="2"><title>Step 2 (25 req/s): nginx CPU 2% of its limit</title></circle>
+<circle cx="378.8" cy="728.2" r="4" fill="#ee7fac" stroke="#ffffff" stroke-width="2"><title>Step 3 (50 req/s): nginx CPU 4% of its limit</title></circle>
+<circle cx="529.2" cy="723.5" r="4" fill="#ee7fac" stroke="#ffffff" stroke-width="2"><title>Step 4 (100 req/s): nginx CPU 7% of its limit</title></circle>
+<circle cx="679.6" cy="714.7" r="4" fill="#ee7fac" stroke="#ffffff" stroke-width="2"><title>Step 5 (200 req/s): nginx CPU 13% of its limit</title></circle>
+<circle cx="830.0" cy="703.7" r="4" fill="#ee7fac" stroke="#ffffff" stroke-width="2"><title>Step 6 (300 req/s): nginx CPU 20% of its limit</title></circle>
+<rect x="840" y="589.778701044711" width="8" height="8" rx="2" fill="#257de0"/>
+<text x="852" y="593.778701044711" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">backend 91%</text>
+<rect x="840" y="691.9481099213535" width="8" height="8" rx="2" fill="#f47230"/>
+<text x="852" y="695.9481099213535" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">db 25%</text>
+<rect x="840" y="705.9481099213535" width="8" height="8" rx="2" fill="#ee7fac"/>
+<text x="852" y="709.9481099213535" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">nginx 20%</text>
+<rect x="840" y="719.9481099213535" width="8" height="8" rx="2" fill="#f2a600"/>
+<text x="852" y="723.9481099213535" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">redis 19%</text>
+<rect x="840" y="733.9481099213535" width="8" height="8" rx="2" fill="#00b894"/>
+<text x="852" y="737.9481099213535" fill="#191919" font-size="12" font-weight="400" text-anchor="start" dominant-baseline="middle">worker 1%</text>
+<text x="78" y="752" fill="#666666" font-size="11" font-weight="400" text-anchor="middle">10</text>
+<text x="228.4" y="752" fill="#666666" font-size="11" font-weight="400" text-anchor="middle">25</text>
+<text x="378.8" y="752" fill="#666666" font-size="11" font-weight="400" text-anchor="middle">50</text>
+<text x="529.2" y="752" fill="#666666" font-size="11" font-weight="400" text-anchor="middle">100</text>
+<text x="679.6" y="752" fill="#666666" font-size="11" font-weight="400" text-anchor="middle">200</text>
+<text x="830" y="752" fill="#666666" font-size="11" font-weight="400" text-anchor="middle">300</text>
+<text x="454" y="774" fill="#666666" font-size="12" font-weight="400" text-anchor="middle">Load step: requests per second sent (each step held for 50 s after a 10 s climb)</text>
+<text x="820" y="102" fill="#0aac23" font-size="12" font-weight="700" text-anchor="end">Capacity: 300 req/s</text>
+<text x="820" y="117" fill="#191919" font-size="12" font-weight="400" text-anchor="end">p95 94 ms · p99 164 ms · errors 0.00%</text>
+</svg>

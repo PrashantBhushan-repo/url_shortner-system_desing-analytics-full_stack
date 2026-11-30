@@ -1,5 +1,5 @@
 import { shutdownTelemetry } from "../otel.js";
-import { observePrismaQuery } from '../src/telemetry/database.js';
+import { observePrismaQuery, registerPrismaMetrics, withSlowQueryContext } from '../src/telemetry/database.js';
 import { Worker, Queue } from "bullmq";
 import { resolveGeoLocation } from "../src/utils/location.js";
 import { UAParser } from "ua-parser-js";
@@ -14,11 +14,32 @@ import { queueConnectionOptions, clickQueue } from "../src/queues/clickQueue.js"
 import { sendEmail } from "../src/utils/mailer.js";
 import { invalidateSubscriptionCache } from "../src/services/planLimitService.js";
 import { wrapWorkerJob } from "../src/telemetry/bullmqTelemetry.js";
-import { startMetricsServer, monitorQueues } from "../src/telemetry/metrics.js";
+import { startMetricsServer, monitorQueues, queueStalledTotal, metricsRegistry } from "../src/telemetry/metrics.js";
+import promClient from "prom-client";
+import { startAssistantEvaluation } from "../src/assistant/evaluation/queue.js";
+import { createClickBatcher, writeClickBatch } from "./clickBatcher.js";
 
-const prisma = new PrismaClient({ log: [{ level: 'query', emit: 'event' }] });
-prisma.$on?.('query', observePrismaQuery);
+const basePrisma = new PrismaClient({ log: [{ level: 'query', emit: 'event' }] });
+basePrisma.$on?.('query', observePrismaQuery);
+registerPrismaMetrics(basePrisma, 'worker');
+const prisma = withSlowQueryContext(basePrisma);
+// Click writes are batched (worker/clickBatcher.js). Many click jobs must be in flight at once for batches to form,
+// so click-queue concurrency is higher than before (was 5). Both are settings; defaults measured in the report (Stage 4).
+// Clicks written to the database (a queue job can hold many clicks since C10, so job counts are not click counts).
+const clicksWritten = new promClient.Counter({ name: "pburls_clicks_written_total", help: "Clicks written to the database by the worker, by outcome", labelNames: ["outcome"], registers: [metricsRegistry] });
+const CLICK_CONCURRENCY = Number(process.env.CLICK_WORKER_CONCURRENCY || 100);
+const clickBatcher = createClickBatcher({
+  write: (items) => writeClickBatch(prisma, items),
+  maxBatch: Number(process.env.CLICK_BATCH_MAX || 200),
+  maxWaitMs: Number(process.env.CLICK_BATCH_WAIT_MS || 20),
+  onBatch: ({ ok, size, err }) => {
+    clicksWritten.inc({ outcome: ok ? "saved" : "failed" }, size);
+    if (!ok) console.error(`Click batch of ${size} failed: ${err?.message}`);
+  },
+});
 const metricsServer = startMetricsServer(Number(process.env.METRICS_PORT || 9465));
+const FAILED_JOB_RETENTION_SECONDS = 24 * 60 * 60;
+const FAILED_JOB_RETENTION_COUNT = 50;
 const resources = [];
 let stopRecovery, stopQueueMetrics, heartbeat, shuttingDown = false;
 const heartbeatPath = path.join(os.tmpdir(), 'pburls-worker-ready');
@@ -77,8 +98,9 @@ const checkRateLimitBot = async (redis, ip, urlId) => {
 };
 
 // Worker job processor for Click Events
-const processClickEvent = async (job) => {
-  const { urlId, ip, userAgent, referrer, sessionId, isQrScan, timestamp } = job.data;
+// One click: parse, enrich, Redis counters, then its rows go to the click batcher (waits until committed).
+const processOneClick = async (data) => {
+  const { urlId, ip, userAgent, referrer, sessionId, isQrScan, timestamp } = data;
   
   const redis = getRedisClient();
   const clickTime = new Date(timestamp);
@@ -87,7 +109,7 @@ const processClickEvent = async (job) => {
   const uaParser = new UAParser(userAgent);
   const parsedUa = uaParser.getResult();
   const device = parsedUa.device || {};
-  const browser = resolveBrowserIdentity(parsedUa.browser, job.data.browserBrands);
+  const browser = resolveBrowserIdentity(parsedUa.browser, data.browserBrands);
   const os = parsedUa.os || {};
 
   let deviceType = device.type || "desktop";
@@ -141,7 +163,7 @@ const processClickEvent = async (job) => {
   const isBot = isUaBot || isRateBot;
 
   // 4. Calculate Unique Visitor status (Daily HyperLogLog in Redis)
-  const visitorKey = getVisitorKey(job.data.visitorId, sessionId, ip, userAgent);
+  const visitorKey = getVisitorKey(data.visitorId, sessionId, ip, userAgent);
   const visitorId = getVisitorId(visitorKey);
   const dateBucketStr = clickTime.toISOString().split("T")[0]; // YYYY-MM-DD
   const hllKey = `hll:${urlId}:${dateBucketStr}`;
@@ -223,10 +245,22 @@ const processClickEvent = async (job) => {
     }
   }
 
-  // 5. Database Writes: Insert click record
+  // 5 + 6. Database writes: the click row and its hourly/daily rollups. They are handed to the click batcher, which
+  // writes many clicks in one transaction (worker/clickBatcher.js); this job resolves once its click is committed.
+  // (Before: prisma.click.create + two prisma upserts per click; same resulting rows.)
   const urlBigIntId = BigInt(urlId);
-  await prisma.click.create({
-    data: {
+  const bucketStart = new Date(clickTime);
+  bucketStart.setUTCMinutes(0, 0, 0);
+  bucketStart.setUTCMilliseconds(0);
+  const bucketDate = new Date(clickTime);
+  bucketDate.setUTCHours(0, 0, 0, 0);
+  await clickBatcher.add({
+    rollup: {
+      urlId: urlBigIntId, bucketStart, bucketDate,
+      total: isBot ? 0 : 1, unique: (!isBot && isUnique) ? 1 : 0, bot: isBot ? 1 : 0,
+      country: geo.country, referrerHost, deviceType,
+    },
+    click: {
       url_id: urlBigIntId,
       visitor_id: visitorId,
       ip_address: ip,
@@ -247,87 +281,14 @@ const processClickEvent = async (job) => {
       timezone: geo.timezone || "Unknown",
       referrer: referrer || "Direct",
       referer_host: referrerHost,
-      utm_source: job.data.utm?.utm_source || null,
-      utm_medium: job.data.utm?.utm_medium || null,
-      utm_campaign: job.data.utm?.utm_campaign || null,
+      utm_source: data.utm?.utm_source || null,
+      utm_medium: data.utm?.utm_medium || null,
+      utm_campaign: data.utm?.utm_campaign || null,
       is_qr_scan: isQrScan === true,
       is_unique: isUnique,
       is_bot: isBot,
       session_id: sessionId || null,
     },
-  });
-
-  // 6. Hourly & Daily Pre-Aggregated Rollups (Upserts)
-  const bucketStart = new Date(clickTime);
-  bucketStart.setUTCMinutes(0, 0, 0);
-  bucketStart.setUTCMilliseconds(0);
-
-  const bucketDate = new Date(clickTime);
-  bucketDate.setUTCHours(0, 0, 0, 0);
-
-  // Stats updates payload
-  const incrementTotal = isBot ? 0 : 1;
-  const incrementUnique = (!isBot && isUnique) ? 1 : 0;
-  const incrementBot = isBot ? 1 : 0;
-
-  // Hourly update
-  const hourlyUpdate = {
-    total_clicks: { increment: incrementTotal },
-    unique_clicks: { increment: incrementUnique },
-    bot_clicks: { increment: incrementBot },
-  };
-  if (geo.country && geo.country !== "Unknown") hourlyUpdate.top_country = geo.country;
-  if (referrerHost && referrerHost !== "Direct" && referrerHost !== "Unknown") hourlyUpdate.top_referrer = referrerHost;
-  if (deviceType) hourlyUpdate.top_device = deviceType;
-
-  await prisma.urlStatsHourly.upsert({
-    where: {
-      url_id_bucket_start: {
-        url_id: urlBigIntId,
-        bucket_start: bucketStart,
-      },
-    },
-    create: {
-      url_id: urlBigIntId,
-      bucket_start: bucketStart,
-      total_clicks: incrementTotal,
-      unique_clicks: incrementUnique,
-      bot_clicks: incrementBot,
-      top_country: geo.country || "Unknown",
-      top_referrer: referrerHost,
-      top_device: deviceType,
-    },
-    update: hourlyUpdate,
-  });
-
-  // Daily update
-  const dailyUpdate = {
-    total_clicks: { increment: incrementTotal },
-    unique_clicks: { increment: incrementUnique },
-    bot_clicks: { increment: incrementBot },
-  };
-  if (geo.country && geo.country !== "Unknown") dailyUpdate.top_country = geo.country;
-  if (referrerHost && referrerHost !== "Direct" && referrerHost !== "Unknown") dailyUpdate.top_referrer = referrerHost;
-  if (deviceType) dailyUpdate.top_device = deviceType;
-
-  await prisma.urlStatsDaily.upsert({
-    where: {
-      url_id_bucket_date: {
-        url_id: urlBigIntId,
-        bucket_date: bucketDate,
-      },
-    },
-    create: {
-      url_id: urlBigIntId,
-      bucket_date: bucketDate,
-      total_clicks: incrementTotal,
-      unique_clicks: incrementUnique,
-      bot_clicks: incrementBot,
-      top_country: geo.country || "Unknown",
-      top_referrer: referrerHost,
-      top_device: deviceType,
-    },
-    update: dailyUpdate,
   });
 
   // 7. Increment Real-time Minute Counter (10 min TTL)
@@ -355,17 +316,19 @@ const processClickEvent = async (job) => {
   } catch (err) {
     console.error("Redis publish error:", err.message);
   }
+  // (Step 9, deleting "dash_cache:<id>:overview:*" keys with KEYS, was removed: nothing creates those keys any more,
+  // and KEYS scanned all of Redis on every click: finding F1, report Stage 2.)
+};
 
-  // 9. Invalidate cached dashboard overview stats for this URL to ensure real-time updates
-  try {
-    const keys = await redis.keys(`dash_cache:${urlId}:overview:*`);
-    if (keys.length > 0) {
-      await redis.del(keys);
-      console.log(`[Cache] Invalidated ${keys.length} overview cache keys for URL ${urlId}`);
-    }
-  } catch (err) {
-    console.error("Cache invalidation error:", err.message);
+// A queue job holds either one click ("click-event", the old format, still accepted) or many clicks
+// ("click-batch", grouped by the backend for up to 50 ms: C10). All clicks of a job are processed concurrently and
+// join the same write batches; the job completes when every one of its clicks is committed.
+const processClickEvent = async (job) => {
+  if (job.name === "click-batch" && Array.isArray(job.data?.clicks)) {
+    await Promise.all(job.data.clicks.map(processOneClick));
+    return;
   }
+  await processOneClick(job.data);
 };
 
 // URL Destination health check bot
@@ -583,13 +546,14 @@ const startWorker = async () => {
   // 1. Click Ingestion Worker
   const clickWorker = new Worker("click-queue", wrapWorkerJob("click-queue", processClickEvent), {
     connection: queueConnectionOptions,
-    concurrency: 5,
+    concurrency: CLICK_CONCURRENCY,
   });
 
   clickWorker.on("completed", (job) => {
     console.log(`✅ Click ingestion job completed: ${job.id}`);
   });
 
+  clickWorker.on("stalled", () => queueStalledTotal.inc({ queue: "click-queue" }));
   clickWorker.on("failed", (job, err) => {
     console.error(`❌ Click ingestion job failed: ${job?.id}. Error: ${err.message}`);
   });
@@ -600,6 +564,7 @@ const startWorker = async () => {
     lockDuration: 120000,
   });
 
+  healthWorker.on("stalled", () => queueStalledTotal.inc({ queue: "health-queue" }));
   healthWorker.on("completed", () => {
     console.log("✅ Health check completed successfully");
   });
@@ -613,6 +578,7 @@ const startWorker = async () => {
     connection: queueConnectionOptions,
   });
 
+  billingWorker.on("stalled", () => queueStalledTotal.inc({ queue: "billing-queue" }));
   billingWorker.on("completed", (job) => {
     console.log(`✅ Billing/Dunning job completed: ${job.id}`);
   });
@@ -622,10 +588,19 @@ const startWorker = async () => {
   });
 
   // Schedule repeatable job
-  const healthQueue = new Queue("health-queue", { connection: queueConnectionOptions });
-  const billingQueue = new Queue("billing-queue", { connection: queueConnectionOptions });
+  // Failed jobs stay inspectable for a day (at most 50), then BullMQ trims them.
+  // Without this the failed set grows forever and the queue-errors alert, which
+  // fires while any job is in the failed state, never clears after an old incident.
+  // Both jobs run on a schedule, so a persistent fault fails again and re-alerts.
+  const defaultJobOptions = { removeOnFail: { age: FAILED_JOB_RETENTION_SECONDS, count: FAILED_JOB_RETENTION_COUNT } };
+  const healthQueue = new Queue("health-queue", { connection: queueConnectionOptions, defaultJobOptions });
+  const billingQueue = new Queue("billing-queue", { connection: queueConnectionOptions, defaultJobOptions });
   resources.push(clickWorker, healthWorker, billingWorker, healthQueue, billingQueue);
-  stopQueueMetrics = monitorQueues([clickQueue, healthQueue, billingQueue]);
+  // Optional (ASSISTANT_EVAL_ENABLED): a failure here must never stop click ingestion or billing.
+  const assistantEvaluation = await startAssistantEvaluation({ connection: queueConnectionOptions, db: prisma, wrapWorkerJob })
+    .catch((error) => { console.error("Assistant evaluation failed to start:", error.message); return null; });
+  if (assistantEvaluation) resources.push(assistantEvaluation.worker, assistantEvaluation.queue);
+  stopQueueMetrics = monitorQueues([clickQueue, healthQueue, billingQueue, ...(assistantEvaluation ? [assistantEvaluation.queue] : [])]);
   await Promise.all([clickWorker.waitUntilReady(), healthWorker.waitUntilReady(), billingWorker.waitUntilReady(), prisma.$queryRaw`SELECT 1`]);
   
   // Clean old repeatable triggers and insert freshly
@@ -639,12 +614,20 @@ const startWorker = async () => {
     await billingQueue.removeRepeatableByKey(job.key);
   }
 
+  // Destination health checks visit every active link's URL. LINK_HEALTH_CHECK_ENABLED=false
+  // turns them off (load tests use seeded links whose destinations must not be requested).
+  const linkHealthCheckEnabled = process.env.LINK_HEALTH_CHECK_ENABLED !== "false";
+
   // Run health check every 6 hours
-  await healthQueue.add("health-check-job", {}, {
-    repeat: {
-      pattern: "0 */6 * * *",
-    },
-  });
+  if (linkHealthCheckEnabled) {
+    await healthQueue.add("health-check-job", {}, {
+      repeat: {
+        pattern: "0 */6 * * *",
+      },
+    });
+  } else {
+    console.log("Link health checks disabled (LINK_HEALTH_CHECK_ENABLED=false).");
+  }
 
   // Run billing/dunning daily at midnight
   await billingQueue.add("billing-dunning-job", {}, {
@@ -654,7 +637,7 @@ const startWorker = async () => {
   });
 
   // Run once immediately on startup
-  await healthQueue.add("health-check-job-startup", {});
+  if (linkHealthCheckEnabled) await healthQueue.add("health-check-job-startup", {});
   await billingQueue.add("billing-dunning-job-startup", {});
 
   console.log("Background worker is active and listening for events.");

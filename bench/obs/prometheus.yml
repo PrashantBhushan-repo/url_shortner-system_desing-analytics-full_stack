@@ -1,0 +1,10 @@
+# Prometheus for the benchmark stack (compose.bench-obs.yml). It scrapes nothing itself:
+# Alloy writes the app/Postgres/Redis/container metrics, and k6 sends its results over OTLP.
+global:
+  evaluation_interval: 15s
+otlp:
+  # k6 sends service.name=k6; keep it as a label so k6 series are easy to find.
+  promote_resource_attributes: [service.name]
+storage:
+  tsdb:
+    out_of_order_time_window: 5m

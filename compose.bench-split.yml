@@ -1,0 +1,11 @@
+# Role split for the benchmark stack (Stage 5, C17). Use together with compose.bench.yml and --profile split:
+#   docker compose -f compose.bench.yml -f compose.bench-obs.yml -f compose.bench-split.yml --profile split --env-file .env.development up -d
+# Easier: powershell -ExecutionPolicy Bypass -File bench\split.ps1 -On -RedirectCpus 0.75 -ApiCpus 0.75
+# - Nginx gets the bench override files (bench/nginx, copied to D:\bench\obs\nginx): /r/ -> redirect, the rest -> backend.
+# - "backend" then serves the API, dashboards and live updates; "redirect" serves redirects. Same image and code.
+services:
+  nginx:
+    volumes:
+      - D:/bench/obs/nginx/00-pburls.conf:/etc/nginx/conf.d/00-pburls.conf:ro
+      - D:/bench/obs/nginx/pburls-routes.conf:/etc/nginx/snippets/pburls-routes.conf:ro
+    depends_on: [backend, redirect]

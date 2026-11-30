@@ -1,0 +1,97 @@
+// Alloy collector for the benchmark stack (compose.bench-obs.yml).
+// Adapted from infrastructure/observability/config.alloy, with these differences:
+// - Collection is more frequent (app and containers every 5 s, Postgres and Redis every 10 s): a test run lasts minutes, not days.
+// - It collects only metrics, not traces or logs: the app's OpenTelemetry SDK stays off, the same as in the baseline.
+// - It adds per-container CPU and memory, with each container's limit (cAdvisor), so Grafana shows usage against the limit.
+// - It writes straight to the bench Prometheus; nothing leaves the laptop.
+logging { level = "warn" }
+
+prometheus.remote_write "bench" {
+  endpoint {
+    url = "http://prometheus:9090/api/v1/write"
+  }
+}
+
+// The app labels its own metrics service=pburls-backend / pburls-worker and environment=production
+// (from NODE_ENV), so honor_labels keeps them and the existing dashboards match.
+prometheus.scrape "app" {
+  job_name = "app"
+  targets = [
+    { "__address__" = "backend:9464", "service" = "pburls-backend", "environment" = "production" },
+    { "__address__" = "worker:9465", "service" = "pburls-worker", "environment" = "production" },
+    // Only up during the role split (C17); otherwise this target is simply down.
+    { "__address__" = "redirect:9464", "service" = "pburls-redirect", "environment" = "production" },
+  ]
+  scrape_interval = "5s"
+  scrape_timeout = "4s"
+  honor_labels = true
+  forward_to = [prometheus.remote_write.bench.receiver]
+}
+
+prometheus.exporter.postgres "db" {
+  data_source_names = ["postgresql://" + encoding.url_encode(sys.env("OBS_POSTGRES_USER")) + ":" + encoding.url_encode(sys.env("OBS_POSTGRES_PASSWORD")) + "@db:5432/pburls_bench?sslmode=disable"]
+  disable_settings_metrics = true
+  // Listing collectors replaces the exporter's defaults, so the defaults the dashboards need are listed too (finding F22).
+  enabled_collectors = ["database", "stat_database", "stat_user_tables", "statio_user_tables", "locks", "stat_bgwriter", "long_running_transactions", "stat_activity_autovacuum", "process_idle", "postmaster"]
+  custom_queries_config_path = "/etc/alloy-extra/postgres-queries.yaml"
+}
+prometheus.scrape "postgres" {
+  job_name = "postgres"
+  targets = prometheus.exporter.postgres.db.targets
+  scrape_interval = "10s"
+  scrape_timeout = "8s"
+  forward_to = [prometheus.relabel.infrastructure.receiver]
+}
+
+prometheus.exporter.redis "cache" {
+  redis_addr = "redis:6379"
+  connection_timeout = "3s"
+  redis_metrics_only = true
+  export_key_values = false
+}
+prometheus.scrape "redis" {
+  job_name = "redis"
+  targets = prometheus.exporter.redis.cache.targets
+  scrape_interval = "10s"
+  scrape_timeout = "5s"
+  forward_to = [prometheus.relabel.infrastructure.receiver]
+}
+
+// Per-container CPU and memory, plus each container's limit (Docker only).
+prometheus.exporter.cadvisor "containers" {
+  docker_host = "unix:///var/run/docker.sock"
+  docker_only = true
+  storage_duration = "1m"
+  // Only CPU, memory, disk and network: the rest costs CPU and isn't needed.
+  enabled_metrics = ["cpu", "memory", "diskIO", "network"]
+}
+prometheus.scrape "containers" {
+  job_name = "containers"
+  targets = prometheus.exporter.cadvisor.containers.targets
+  scrape_interval = "5s"
+  scrape_timeout = "4s"
+  forward_to = [prometheus.relabel.containers.receiver]
+}
+// Keep only this project's containers; make the name short ("pburls-bench-db-1" -> "db").
+prometheus.relabel "containers" {
+  rule {
+    source_labels = ["name"]
+    regex = "pburls-bench-.+"
+    action = "keep"
+  }
+  rule {
+    source_labels = ["name"]
+    regex = "pburls-bench-(.+)-1"
+    target_label = "container"
+    replacement = "$1"
+  }
+  forward_to = [prometheus.relabel.infrastructure.receiver]
+}
+
+prometheus.relabel "infrastructure" {
+  rule {
+    target_label = "environment"
+    replacement = "production"
+  }
+  forward_to = [prometheus.remote_write.bench.receiver]
+}

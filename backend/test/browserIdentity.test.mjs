@@ -31,7 +31,7 @@ test('Firefox, Safari, iOS identities and missing/malformed headers retain parse
 });
 
 let queryOptions=[];
-mock.module('../src/telemetry/database.js',{namedExports:{observePrismaQuery:()=>{}}});
+mock.module('../src/telemetry/database.js',{namedExports:{observePrismaQuery:()=>{},registerPrismaMetrics:client=>client,withSlowQueryContext:client=>client}});
 class PrismaClient {
   $on() {}
   click={groupBy:async options=>{queryOptions.push(options);return Array.from({length:12},(_,index)=>({device_type:`device-${index}`,browser:`browser-${index}`,operating_system:`os-${index}`,_count:{id:1}}));}};
