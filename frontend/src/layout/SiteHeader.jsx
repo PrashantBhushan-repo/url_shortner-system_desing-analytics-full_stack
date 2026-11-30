@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, CreditCard, ExternalLink, Home, LayoutDashboard, Link2, LogOut, Menu, Moon, Settings, ShieldCheck, Sun, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, CreditCard, ExternalLink, Home, LayoutDashboard, LogOut, Menu, Moon, Settings, ShieldCheck, Sun, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import AccountAvatar from '../components/AccountAvatar';
@@ -47,7 +47,7 @@ export default function SiteHeader({ workspace = false }) {
   }, [userMenuOpen]);
   async function signOut() { setOpen(false); setUserMenuOpen(false); await logout(); navigate('/auth', { replace: true }); }
   return <header className="site-header" ref={header}>
-    <Link to={workspace ? '/dashboard' : '/'} className="site-brand" aria-label={workspace ? 'PBUrls workspace' : 'PBUrls home'}><span><Link2 size={21} strokeWidth={2.5} /></span>pburls<span className="site-brand-dot">.</span></Link>
+    <Link to={workspace ? '/dashboard' : '/'} className="site-brand" aria-label={workspace ? 'PBUrls workspace' : 'PBUrls home'}><span><img src="/favicon.svg" alt="" width="34" height="34" /></span>pburls<span className="site-brand-dot">.</span></Link>
     <nav className={'site-nav' + (open ? ' is-open' : '')} id="site-navigation" aria-label={workspace ? 'Workspace navigation' : 'Main navigation'}>
       {items.map(({ to, label, icon: Icon, active }) => <Link key={to} to={to} aria-current={active ? 'page' : undefined} onClick={() => setOpen(false)}>{Icon && <Icon size={16} />}{label}</Link>)}
       {workspace && <Link to="/" className="site-mobile-only" onClick={() => setOpen(false)}>Visit website<ArrowUpRight size={14} /></Link>}
