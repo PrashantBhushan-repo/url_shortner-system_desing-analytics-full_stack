@@ -39,6 +39,19 @@ export const createShortUrl = async (req, res, next) => {
   }
 };
 
+// The redirect route runs before cookie-parser (C18, routes/redirect.route.js), so it reads its two cookies itself.
+const readCookie = (header, name) => {
+  if (!header) return "";
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1 || part.slice(0, eq).trim() !== name) continue;
+    const value = part.slice(eq + 1).trim().replace(/^"(.*)"$/, "$1");
+    try { return decodeURIComponent(value); } catch { return value; }
+  }
+  return "";
+};
+const requestCookie = (req, name) => (req.cookies ? req.cookies[name] || "" : readCookie(req.headers.cookie, name));
+
 export const redirectUrl = async (req, res, next) => {
   const redirectStartedAt = process.hrtime.bigint();
   try {
@@ -80,13 +93,13 @@ export const redirectUrl = async (req, res, next) => {
     const ip = normalizeIpAddress(realIp) || "unknown";
     const userAgent = req.headers["user-agent"] || "";
     const referrer = req.headers["referer"] || "";
-    const sessionId = req.cookies?.session_id || "";
+    const sessionId = requestCookie(req, "session_id");
     const isQrScan = isQrRequest(req.query);
     const utm = campaignTags({ ...Object.fromEntries(new URL(longUrl).searchParams), ...req.query });
 
     // Basic analytics run for every link unless the owner switched tracking off.
     if (urlId && !urlData.trackingDisabled) {
-      const existingVisitorId = req.cookies?.visitor_id;
+      const existingVisitorId = requestCookie(req, "visitor_id");
       const visitorId = existingVisitorId || randomUUID();
 
       if (!existingVisitorId) {

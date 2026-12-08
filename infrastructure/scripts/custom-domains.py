@@ -46,6 +46,7 @@ def render(domains, canonical, cert_root):
     include /etc/nginx/snippets/pburls-security.conf;
     location = / {{ return 302 https://{canonical}/; }}
     location /r/ {{
+        include /etc/nginx/snippets/pburls-redirect-limit.conf;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;

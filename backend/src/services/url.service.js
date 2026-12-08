@@ -13,6 +13,7 @@ import {
 import { insertWithUniqueCode, isShortCodeConflict } from "../utils/generateShortCode.js";
 import { AppError } from "../utils/AppError.js";
 import { getCachedUrl, setCachedUrl, invalidateCache } from "./cache.service.js";
+import { redirectMemoryCache, recordMemoryLookup } from "./redirectMemoryCache.js";
 import { config } from "../config/config.js";
 import bcrypt from "bcrypt";
 import { validateUrlGating } from "./planLimitService.js";
@@ -71,12 +72,38 @@ export const shortenUrl = async (longUrl, customAlias = null, expiresAt = null, 
   return (await formatUrls([url]))[0];
 };
 
+const assertRedirectable = (data) => {
+  if (!data.isActive || (data.expiresAt && new Date(data.expiresAt) <= new Date())) throw new AppError("This short URL has expired or is inactive", 410);
+};
+
+// The fields a redirect needs; the same object is stored in Redis and in the in-memory cache.
+const redirectFields = (data) => ({
+  id: data.id, longUrl: data.longUrl, passwordHash: data.passwordHash ?? null, customDomainId: data.customDomainId,
+  trackingEnabled: data.trackingEnabled, trackingDisabled: data.trackingDisabled === true,
+  isActive: data.isActive, expiresAt: data.expiresAt,
+});
+
 export const getOriginalUrl = async (shortCode) => {
+  // 1. This process's memory (C19): no network at all for popular links.
+  const lookupStarted = redirectMemoryCache.lookupStarted();
+  if (redirectMemoryCache.enabled) {
+    const hot = redirectMemoryCache.get(shortCode);
+    recordMemoryLookup(Boolean(hot));
+    if (hot) {
+      assertRedirectable(hot);
+      return { ...hot, isCacheHit: true };
+    }
+  }
+
+  // 2. Redis.
   const cachedUrl = await getCachedUrl(shortCode);
   if (cachedUrl?.longUrl && cachedUrl.isActive !== undefined && cachedUrl.expiresAt !== undefined && cachedUrl.customDomainId !== undefined && cachedUrl.trackingEnabled !== undefined) {
-    if (!cachedUrl.isActive || (cachedUrl.expiresAt && new Date(cachedUrl.expiresAt) <= new Date())) throw new AppError("This short URL has expired or is inactive", 410);
+    assertRedirectable(cachedUrl);
+    redirectMemoryCache.remember(shortCode, redirectFields(cachedUrl), lookupStarted);
     return { ...cachedUrl, isCacheHit: true };
   }
+
+  // 3. PostgreSQL.
 
   const url = await findByShortCode(shortCode);
 
@@ -104,7 +131,9 @@ export const getOriginalUrl = async (shortCode) => {
     isCacheHit: false,
   };
 
-  await setCachedUrl(shortCode, urlData, undefined, cachedUrl?.cacheGeneration || '0');
+  const stored = await setCachedUrl(shortCode, urlData, undefined, cachedUrl?.cacheGeneration || '0');
+  // Kept in memory only when Redis accepted the value: a refused fill means the link changed meanwhile.
+  if (stored) redirectMemoryCache.remember(shortCode, redirectFields(urlData), lookupStarted);
 
   return urlData;
 };

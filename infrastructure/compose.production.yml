@@ -72,6 +72,8 @@ services:
     environment:
       <<: *app-env
       OTEL_SERVICE_NAME: pburls-backend
+      # The frontend Nginx limits /r/ per client IP (nginx-limits.conf), so redirects skip the Redis-backed limiter.
+      REDIRECT_RATE_LIMIT_AT_EDGE: "true"
 
   worker:
     <<: *app

@@ -55,6 +55,8 @@ export const config = {
     redirect: {
       windowMs: toNumber(process.env.REDIRECT_RATE_LIMIT_WINDOW_MS, 60 * 1000),
       max: toNumber(process.env.REDIRECT_RATE_LIMIT_MAX, 100),
+      // true only where Nginx limits /r/ itself (frontend/nginx-redirect-limit.conf); see routes/redirect.route.js.
+      atEdge: process.env.REDIRECT_RATE_LIMIT_AT_EDGE === "true",
     },
   },
 

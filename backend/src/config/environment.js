@@ -63,12 +63,16 @@ export function validateEnvironment(env = process.env) {
           (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw new Error();
     } catch { errors.push(`${key} must be a valid ${production && ['BASE_URL', 'CLIENT_URL'].includes(key) ? 'public HTTPS ' : ''}URL`); }
   }
+  if (env.SERVICE_ROLE !== undefined && !['all', 'redirect'].includes(env.SERVICE_ROLE)) errors.push('SERVICE_ROLE must be all or redirect');
+  for (const key of ['REDIRECT_MEMORY_CACHE_MAX', 'REDIRECT_MEMORY_CACHE_TTL_MS', 'ANALYTICS_CACHE_TTL_SECONDS']) {
+    if (env[key] !== undefined && !/^\d+$/.test(env[key])) errors.push(`${key} must be a whole number (0 turns it off)`);
+  }
   for (const key of ['PORT', 'DB_PORT', 'SMTP_PORT', 'METRICS_PORT']) {
     if (env[key] !== undefined && (!/^\d+$/.test(env[key]) || Number(env[key]) < 1 || Number(env[key]) > 65535)) {
       errors.push(`${key} must be an integer between 1 and 65535`);
     }
   }
-  for (const key of ['OTEL_SDK_DISABLED', 'SMTP_SECURE', 'DISABLE_CHILD_WORKER', 'IS_CHILD_WORKER', 'BYPASS_EMAIL_ERROR', 'OBSERVABILITY_ENABLED']) {
+  for (const key of ['OTEL_SDK_DISABLED', 'SMTP_SECURE', 'DISABLE_CHILD_WORKER', 'IS_CHILD_WORKER', 'BYPASS_EMAIL_ERROR', 'OBSERVABILITY_ENABLED', 'REDIRECT_RATE_LIMIT_AT_EDGE', 'REDIRECT_FAST_PATH']) {
     if (env[key] !== undefined && !['true', 'false'].includes(env[key])) errors.push(`${key} must be true or false`);
   }
   for (const key of ['OBS_REQUEST_LOG_SAMPLE_RATIO', 'OBS_TRACE_SAMPLE_RATIO', 'OTEL_TRACES_SAMPLER_ARG']) {

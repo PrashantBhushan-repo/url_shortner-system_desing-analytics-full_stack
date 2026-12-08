@@ -1,6 +1,7 @@
 import { CACHE_FENCE, CACHE_UNFENCE, cacheKeys } from '../../services/urlCacheProtocol.js';
+import { forgetRedirects } from '../../services/redirectMemoryCache.js';
 import { AssistantGatewayError } from '../gateway/errors.js';
-export function createCacheFence(client) {
+export function createCacheFence(client, forget = forgetRedirects) {
   let cursor='0', pending=[];
   const run=async(script,code,operation)=>{
     if(!/^[A-Za-z0-9_-]{1,64}$/.test(code)||!operation) throw Error('Invalid cache fence');
@@ -8,6 +9,8 @@ export function createCacheFence(client) {
       if(client.status!=='ready') throw Error('Redis unavailable');
       if(Number(await client.eval(script,3,...cacheKeys(code),operation))!==1) throw Error('Fence conflict');
     } catch {throw new AssistantGatewayError('CACHE_WRITE_UNAVAILABLE',503,'This link cannot be changed safely right now. Please retry with the same idempotency key.');}
+    // The Redis entry is gone; every backend process drops its in-memory copy as well (C19).
+    await forget([code]);
   };
   return {fence:(code,id)=>run(CACHE_FENCE,code,id),clear:(code,id)=>run(CACHE_UNFENCE,code,id),
     async fences() {

@@ -1,0 +1,20 @@
+# Two processes in the backend container (Stage 8, C22). Use with compose.bench.yml (and compose.bench-obs.yml):
+#   docker compose -f compose.bench.yml -f compose.bench-obs.yml -f compose.bench-roles.yml --env-file .env.development up -d
+# - The backend container runs scripts/start-roles.mjs: the main process (API, sockets, assistant) on 5000 and a
+#   redirect-only process on 5001. Both share the container's CPU limit (unlike C17, where each had a fixed half).
+# - CPU moved, total unchanged at 5.5: Postgres 2.0 -> 1.5 (it used ~0.9 at the T8 limit), backend 1.5 -> 2.0.
+# - Nginx: /r/ -> backend:5001, everything else -> backend:5000 (bench/nginx/00-pburls-roles.conf + pburls-routes.conf).
+# - The redirect process's own metrics are on port 9468 and are not scraped; container CPU and k6 timings cover it.
+services:
+  db:
+    cpus: ${BENCH_DB_CPUS:-1.5}
+  backend:
+    cpus: ${BENCH_BACKEND_CPUS:-2.0}
+    command: [node, scripts/start-roles.mjs]
+    environment:
+      NODE_OPTIONS: --max-old-space-size=${BENCH_BACKEND_HEAP_MB:-512}
+      REDIRECT_NODE_OPTIONS: --max-old-space-size=${BENCH_REDIRECT_HEAP_MB:-256}
+  nginx:
+    volumes:
+      - D:/bench/obs/nginx/00-pburls-roles.conf:/etc/nginx/conf.d/00-pburls.conf:ro
+      - D:/bench/obs/nginx/pburls-routes.conf:/etc/nginx/snippets/pburls-routes.conf:ro

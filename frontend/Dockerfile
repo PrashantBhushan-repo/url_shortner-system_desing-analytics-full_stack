@@ -22,7 +22,9 @@ RUN cp /etc/nginx/nginx.conf /tmp/pburls-nginx.conf \
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY nginx-http.conf /etc/nginx/conf.d/00-pburls.conf
+COPY nginx-limits.conf /etc/nginx/conf.d/01-pburls-limits.conf
 COPY nginx-routes.conf /etc/nginx/snippets/pburls-routes.conf
+COPY nginx-redirect-limit.conf /etc/nginx/snippets/pburls-redirect-limit.conf
 COPY nginx-security.conf /etc/nginx/snippets/pburls-security.conf
 EXPOSE 80 443
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \

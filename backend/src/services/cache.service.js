@@ -3,6 +3,7 @@ import { config } from "../config/config.js";
 import { trace, SpanStatusCode } from "@opentelemetry/api";
 import { recordCacheHit, recordCacheMiss } from "../telemetry/metrics.js";
 import { CACHE_READ, CACHE_FILL, CACHE_INVALIDATE, cacheKeys } from './urlCacheProtocol.js';
+import { forgetRedirects } from './redirectMemoryCache.js';
 
 const CACHE_PREFIX = "short:";
 const tracer = trace.getTracer("pburls-cache");
@@ -76,12 +77,15 @@ export const setCachedUrl = async (shortCode, urlData, ttl = config.cacheTtl, ge
     async (span) => {
       try {
         const dataString = typeof urlData === "object" ? JSON.stringify(urlData) : JSON.stringify({ id: null, longUrl: urlData });
-        await redis.eval(CACHE_FILL, 3, ...cacheKeys(shortCode), dataString, ttl, generation);
+        // 1 = stored; 0 = refused because the link changed (generation) or is being changed (write fence) meanwhile.
+        const stored = Number(await redis.eval(CACHE_FILL, 3, ...cacheKeys(shortCode), dataString, ttl, generation)) === 1;
         span.setStatus({ code: SpanStatusCode.OK });
+        return stored;
       } catch (error) {
         span.recordException(error);
         span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
         console.error("Redis SET error:", error.message);
+        return false;
       } finally {
         span.end();
       }
@@ -91,6 +95,7 @@ export const setCachedUrl = async (shortCode, urlData, ttl = config.cacheTtl, ge
 
 export const invalidateCache = async (shortCode) => {
   if (!isRedisReady()) {
+    await forgetRedirects([shortCode]); // at least this process drops it (other processes: TTL backstop)
     return;
   }
 
@@ -115,6 +120,9 @@ export const invalidateCache = async (shortCode) => {
         span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
         console.error("Redis DEL error:", error.message);
       } finally {
+        // Every backend process drops its in-memory copy too (C19). Only after the Redis entry is gone, so no process
+        // can copy the old Redis value back into memory after receiving this.
+        await forgetRedirects([shortCode]);
         span.end();
       }
     }

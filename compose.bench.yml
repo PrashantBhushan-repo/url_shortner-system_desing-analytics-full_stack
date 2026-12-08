@@ -25,6 +25,12 @@ x-app-env: &app-env
   REDIS_URL: redis://redis:6379
   # Rate limits raised: k6 sends everything from one IP, which the normal limits would block.
   REDIRECT_RATE_LIMIT_MAX: "100000000"
+  # Redirect and analytics changes C18-C21 (report Stage 8). Defaults = all on, as production; the stage's step runs
+  # turn them on one by one with these variables (same image for every step).
+  REDIRECT_FAST_PATH: ${BENCH_REDIRECT_FAST_PATH:-true}                  # C18 /r/ before the API middleware
+  REDIRECT_MEMORY_CACHE_MAX: ${BENCH_REDIRECT_MEMORY_CACHE_MAX:-10000}   # C19 in-process LRU (0 = off)
+  REDIRECT_RATE_LIMIT_AT_EDGE: ${BENCH_REDIRECT_LIMIT_AT_EDGE:-true}     # C20 Nginx limits /r/, no Redis limiter
+  ANALYTICS_CACHE_TTL_SECONDS: ${BENCH_ANALYTICS_CACHE_TTL:-30}          # C21 analytics answers cache (0 = off)
   CREATE_URL_RATE_LIMIT_MAX: "100000000"
   GEOIP_DATABASE_PATH: /geoip/GeoLite2-City.mmdb
   DB_HOST: db
@@ -233,6 +239,11 @@ services:
     mem_limit: ${BENCH_NGINX_MEM:-128m}
     memswap_limit: ${BENCH_NGINX_MEM:-128m}
     ports: ["127.0.0.1:8080:80"]
+    volumes:
+      # Nginx redirect limit (C20) at a benchmark rate (k6 sends everything from one IP), like REDIRECT_RATE_LIMIT_MAX.
+      - D:/bench/obs/nginx/01-pburls-limits.conf:/etc/nginx/conf.d/01-pburls-limits.conf:ro
+      # redirect-limit-on.conf applies it on /r/; redirect-limit-off.conf (steps before C20) does not.
+      - D:/bench/obs/nginx/redirect-limit-${BENCH_NGINX_REDIRECT_LIMIT:-on}.conf:/etc/nginx/snippets/pburls-redirect-limit.conf:ro
     depends_on: [backend]
 
 volumes:

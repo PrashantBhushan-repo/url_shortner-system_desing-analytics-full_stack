@@ -22,14 +22,9 @@ import sitesRoutes from './routes/sites.routes.js';
 import { handleWebhook as handleRazorpayWebhook } from "./controllers/payments.controller.js";
 import { listPlansPublic } from "./controllers/subscription.controller.js";
 
-import { redirectUrl } from "./controllers/url.controller.js";
+import { registerRedirectRoute } from "./routes/redirect.route.js";
 import { errorHandler } from "./middlewares/error.middleware.js";
 import { notFoundHandler } from "./middlewares/notFound.middleware.js";
-import { validateShortCodeParam } from "./middlewares/validateShortCode.middleware.js";
-import {
-  createUrlLimiter,
-  redirectLimiter,
-} from "./middlewares/rateLimit.middleware.js";
 import { config } from "./config/config.js";
 import prisma from './config/prismaClient.js';
 import { getRedisClient, isRedisReady } from './config/redisClient.js';
@@ -41,6 +36,10 @@ const app = express();
 
 app.set("trust proxy", config.trustProxy);
 app.use(metricsMiddleware);
+// Redirects first (C18): they skip all the API middleware below. REDIRECT_FAST_PATH=false keeps the old position
+// (after every API route), only to measure the difference.
+const redirectFastPath = process.env.REDIRECT_FAST_PATH !== "false";
+if (redirectFastPath) registerRedirectRoute(app);
 // One memo per request (plan lookups read once per request, never shared between requests): C16.
 app.use(requestScopeMiddleware);
 
@@ -112,7 +111,7 @@ app.use("/api/payments", paymentsRoutes);
 app.use("/api/v1/mcp", mcpRoutes);
 app.use("/api/mcp", mcpRoutes);
 app.use("/api/assistant", assistantRoutes);
-app.get("/r/:shortCode", redirectLimiter, validateShortCodeParam, redirectUrl);
+if (!redirectFastPath) registerRedirectRoute(app);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

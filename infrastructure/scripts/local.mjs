@@ -86,7 +86,7 @@ async function materialize(app, entries) {
 }
 if (fullStack && ['up', 'build', 'check'].includes(command)) {
   const backend = await materialize('backend', ['.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'server.js', 'otel.js', 'src', 'prisma', 'scripts', 'worker', 'bin']);
-  const frontend = await materialize('frontend', ['.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'index.html', 'vite.config.js', 'env.mjs', 'src', 'public', 'nginx.conf', 'nginx-http.conf', 'nginx-routes.conf', 'nginx-security.conf']);
+  const frontend = await materialize('frontend', ['.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'index.html', 'vite.config.js', 'env.mjs', 'src', 'public', 'nginx.conf', 'nginx-http.conf', 'nginx-limits.conf', 'nginx-routes.conf', 'nginx-redirect-limit.conf', 'nginx-security.conf']);
   const contextId = createHash('sha256').update(root).update(backend).update(frontend).digest('hex').slice(0, 20);
   const override = path.join(cache, `compose-${contextId}.json`);
   await writeFile(override, JSON.stringify({ services: { backend: { build: { context: backend } }, worker: { build: { context: backend } }, frontend: { build: { context: frontend } } } }));

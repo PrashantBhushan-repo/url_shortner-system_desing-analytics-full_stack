@@ -1,4 +1,5 @@
 import prisma from "../config/prismaClient.js";
+import { invalidateCache } from "../services/cache.service.js";
 import { AppError } from "../utils/AppError.js";
 import { sendEmail } from "../utils/mailer.js";
 import { invalidateUserStatusCache } from "../middlewares/auth.middleware.js";
@@ -414,6 +415,9 @@ export const moderateDeleteUrlAdmin = async (req, res, next) => {
     await prisma.url.delete({
       where: { id: BigInt(id) },
     });
+    // The deleted link must stop redirecting at once: drop its Redis entry and every process's memory copy (C19).
+    // (Before, its Redis entry kept redirecting until CACHE_TTL_SECONDS ran out.)
+    await invalidateCache(url.short_code);
 
     res.status(200).json({
       success: true,

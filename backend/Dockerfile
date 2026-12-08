@@ -49,6 +49,7 @@ COPY --from=generated --chown=node:node /app/src/generated/prisma ./src/generate
 COPY --chown=node:node worker ./worker
 COPY --chown=node:node bin ./bin
 COPY --chown=node:node scripts/healthcheck.mjs ./scripts/healthcheck.mjs
+COPY --chown=node:node scripts/start-roles.mjs ./scripts/start-roles.mjs
 COPY --chown=node:node scripts/check-geodb.mjs ./scripts/check-geodb.mjs
 COPY --chown=node:node scripts/validate-geodb.mjs ./scripts/validate-geodb.mjs
 COPY --chown=node:node scripts/custom-domains.mjs ./scripts/custom-domains.mjs

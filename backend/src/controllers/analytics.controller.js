@@ -17,11 +17,32 @@ import { getLocationReport, locationQuery } from '../services/locationAnalytics.
 import pool from '../config/db.js';
 import { destinationOrigin, engagementReport } from '../services/engagement.service.js';
 import { invalidateCache } from '../services/cache.service.js';
+import { cachedAnalytics } from '../services/analyticsCache.js';
 import { config } from '../config/config.js';
 import { basicSummary, linkTrackingState, siteResponse } from '../services/trackingSite.service.js';
 
-// Helper to verify that the URL belongs to the authenticated user (or user is ADMIN)
-const checkOwnership = (urlId, user) => assertUrlAccess(urlId, user, id => prisma.url.findUnique({ where: { id }, select: { id: true, user_id: true } }));
+// Helper to verify that the URL belongs to the authenticated user (or user is ADMIN). Also returns the stored click
+// count, which versions the analytics cache (services/analyticsCache.js).
+const checkOwnership = (urlId, user) => assertUrlAccess(urlId, user, id => prisma.url.findUnique({ where: { id }, select: { id: true, user_id: true, clicks_count: true } }));
+
+const sendData = (res, json) => res.status(200).type("application/json").send(json === undefined ? '{"success":true}' : `{"success":true,"data":${json}}`);
+
+// Per-link analytics answers, cached for a short time (C21). Access is checked on every request, before the cache.
+const cachedLinkAnalytics = (operation, load) => async (req, res, next) => {
+  try {
+    const { urlId } = req.params;
+    const { range } = req.query; // '24h', '7d', '30d'
+    const { json, hit } = await traceAnalytics({ operation, urlId }, async () => {
+      const url = await checkOwnership(urlId, req.user);
+      const cutoff = await getAnalyticsRetentionCutoff(req.user.id);
+      return cachedAnalytics({ operation, urlId: String(url.id), clicks: url.clicks_count, range, cutoff }, () => load(urlId, range, cutoff));
+    });
+    res.setHeader("X-Analytics-Cache", hit ? "hit" : "miss");
+    sendData(res, json);
+  } catch (error) {
+    next(error);
+  }
+};
 
 export const fetchEngagement = async (req, res, next) => {
   try {
@@ -59,80 +80,11 @@ export const fetchLocations = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
-export const fetchOverview = async (req, res, next) => {
-  try {
-    const { urlId } = req.params;
-    const { range } = req.query; // '24h', '7d', '30d'
-    const data = await traceAnalytics({ operation: "overview", urlId }, async () => {
-      await checkOwnership(urlId, req.user);
-      const cutoff = await getAnalyticsRetentionCutoff(req.user.id);
-      return getUrlOverview(urlId, range, cutoff);
-    });
-    res.status(200).json({ success: true, data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const fetchTimeseries = async (req, res, next) => {
-  try {
-    const { urlId } = req.params;
-    const { range } = req.query;
-    const data = await traceAnalytics({ operation: "timeseries", urlId }, async () => {
-      await checkOwnership(urlId, req.user);
-      const cutoff = await getAnalyticsRetentionCutoff(req.user.id);
-      return getUrlTimeseries(urlId, range, cutoff);
-    });
-    res.status(200).json({ success: true, data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const fetchGeo = async (req, res, next) => {
-  try {
-    const { urlId } = req.params;
-    const { range } = req.query;
-    const data = await traceAnalytics({ operation: "geo", urlId }, async () => {
-      await checkOwnership(urlId, req.user);
-      const cutoff = await getAnalyticsRetentionCutoff(req.user.id);
-      return getUrlGeo(urlId, range, cutoff);
-    });
-    res.status(200).json({ success: true, data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const fetchDevices = async (req, res, next) => {
-  try {
-    const { urlId } = req.params;
-    const { range } = req.query;
-    const data = await traceAnalytics({ operation: "devices", urlId }, async () => {
-      await checkOwnership(urlId, req.user);
-      const cutoff = await getAnalyticsRetentionCutoff(req.user.id);
-      return getUrlDevices(urlId, range, cutoff);
-    });
-    res.status(200).json({ success: true, data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const fetchReferrers = async (req, res, next) => {
-  try {
-    const { urlId } = req.params;
-    const { range } = req.query;
-    const data = await traceAnalytics({ operation: "referrers", urlId }, async () => {
-      await checkOwnership(urlId, req.user);
-      const cutoff = await getAnalyticsRetentionCutoff(req.user.id);
-      return getUrlReferrers(urlId, range, cutoff);
-    });
-    res.status(200).json({ success: true, data });
-  } catch (error) {
-    next(error);
-  }
-};
+export const fetchOverview = cachedLinkAnalytics("overview", getUrlOverview);
+export const fetchTimeseries = cachedLinkAnalytics("timeseries", getUrlTimeseries);
+export const fetchGeo = cachedLinkAnalytics("geo", getUrlGeo);
+export const fetchDevices = cachedLinkAnalytics("devices", getUrlDevices);
+export const fetchReferrers = cachedLinkAnalytics("referrers", getUrlReferrers);
 
 export const fetchAccountTopLinks = async (req, res, next) => {
   try {

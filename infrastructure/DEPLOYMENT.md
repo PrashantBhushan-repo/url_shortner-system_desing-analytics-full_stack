@@ -258,7 +258,7 @@ Frontend lint is blocking and requires zero errors and warnings. Tests, configur
 - Request/body/time limits, forwarded-header replacement, hidden-file blocking, internal readiness/metrics blocked at the public edge.
 - JSON access logs exclude query strings to keep OAuth codes out of logs; Docker rotates logs.
 
-Rate limits remain in the application; this avoids imposing a second arbitrary edge limit on legitimate redirects. Nginx can load-balance additional backends later. This single EC2 setup provides no high availability or guaranteed zero-downtime releases; app replacement can briefly interrupt requests/WebSockets. Browser performance/RUM and a full telemetry backend remain deferred.
+Redirects (`/r/`, main site and custom domains) are rate limited by Nginx per client IP: 100 per minute on average with bursts of 100 (`frontend/nginx-limits.conf`), the same allowance the application limiter had. The backend runs with `REDIRECT_RATE_LIMIT_AT_EDGE=true`, so a redirect makes no Redis round trip for limiting (performance report C20). All other rate limits remain in the application. Nginx can load-balance additional backends later. This single EC2 setup provides no high availability or guaranteed zero-downtime releases; app replacement can briefly interrupt requests/WebSockets. Browser performance/RUM and a full telemetry backend remain deferred.
 
 ## Rollback and data protection
 

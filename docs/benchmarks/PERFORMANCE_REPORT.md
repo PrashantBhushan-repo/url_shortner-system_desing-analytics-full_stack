@@ -350,6 +350,7 @@ Prisma's default without `connection_limit` is (CPU threads × 2 + 1) per client
 | Setting | Normal | Benchmark | Why |
 |---|---|---|---|
 | `REDIRECT_RATE_LIMIT_MAX` | 100 per minute per IP | 100,000,000 | k6 sends everything from one IP |
+| Nginx `limit_req` zone for `/r/` (C20) | 100 per minute per IP | 100,000 per second ([`bench/nginx/01-pburls-limits.conf`](../../bench/nginx/01-pburls-limits.conf)) | same; the limit still runs, so its cost is measured |
 | `CREATE_URL_RATE_LIMIT_MAX` | 100 per day per IP | 100,000,000 | same |
 | Login limiter | 10 per window | unchanged (hard-coded) | T6 login test must stay under it or use many IPs; noted in that test |
 | `OTEL_SDK_DISABLED` | false in production | true | tracing overhead measured separately, not mixed into the baseline |
@@ -1221,6 +1222,40 @@ Planned: Postgres streaming replica; analytics reads on the replica; read-your-w
 Planned: same k6 script on a temporary t3.small.
 - **Results:** pending
 
+### Stage 8: Less backend CPU per request (C18–C22) (code 2026-12-08)
+**Why:** T8 (Stage 5c) found the single backend process to be the limit of mixed traffic: 98% CPU and event-loop lag p99 132 ms at 600 actions/s, while Postgres (~0.9 of 2 CPU), Redis and the worker had room. Redirects alone reach 800 req/s; in the mix they failed at 540/s because dashboard work used the same process. The CPU, RAM and disk budget stays fixed (profile P, 5.5 CPU), so the work per request has to shrink, and spare CPU has to move to where it is needed.
+
+**What a redirect did before (read from the code):** metrics → request scope → helmet → CORS → JSON body parser → cookie parser → header middleware → ~20 `/api/...` prefix checks → Redis-backed rate limiter (**Redis round trip 1**) → Redis cache lookup (**round trip 2**) → enqueue (batched since C10) → 302.
+
+**Changes, each measured on its own (one image; each step turns one more on with a `BENCH_*` variable in `compose.bench.yml`):**
+
+| Step | Change | Setting (bench variable) | What it saves |
+|---|---|---|---|
+| B0 | none: all of the below off (same as the code before Stage 8) | all off | baseline on today's code (the assistant commit changed the backend after Stage 5) |
+| C18 | Redirect fast path: `/r/` registered right after the metrics middleware, before all API middleware ([`routes/redirect.route.js`](../../backend/src/routes/redirect.route.js)); the two cookies it needs are read directly | `REDIRECT_FAST_PATH` (`BENCH_REDIRECT_FAST_PATH`) | ~7 middlewares and ~20 route checks per redirect |
+| C19 | In-process LRU of hot links (10,000 links, 30 s), filled only from values Redis confirmed; changes publish a "forget" on Redis pub/sub to every process ([`services/redirectMemoryCache.js`](../../backend/src/services/redirectMemoryCache.js)) | `REDIRECT_MEMORY_CACHE_MAX` (`BENCH_REDIRECT_MEMORY_CACHE_MAX`) | Redis round trip 2 for popular links |
+| C20 | Redirect rate limit moved to Nginx (`limit_req`, same 100/min per IP with burst 100); the Redis limiter is skipped | `REDIRECT_RATE_LIMIT_AT_EDGE` (`BENCH_REDIRECT_LIMIT_AT_EDGE`), Nginx snippet (`BENCH_NGINX_REDIRECT_LIMIT=on/off`) | Redis round trip 1 |
+| C21 | Analytics answers cached in Redis for 30 s, keyed by the link's stored click count, range and plan retention, so a new click always gives a fresh answer ([`services/analyticsCache.js`](../../backend/src/services/analyticsCache.js)) | `ANALYTICS_CACHE_TTL_SECONDS` (`BENCH_ANALYTICS_CACHE_TTL`) | repeated heavy queries + JSON building |
+| C22 | Two processes in the backend container (`SERVICE_ROLE=redirect` for `/r/`, the main process for the rest; [`scripts/start-roles.mjs`](../../backend/scripts/start-roles.mjs)), sharing one CPU limit; CPU moved Postgres 2.0 → 1.5, backend 1.5 → 2.0 (total still 5.5) | [`compose.bench-roles.yml`](../../compose.bench-roles.yml) | uses CPU one Node process cannot; redirects no longer wait behind dashboard work |
+
+**Correctness kept (unit tests, 2026-12-08):** `test/redirectMemoryCache.test.mjs` (LRU order, TTL, a forget beats a lookup already in flight, reconnect empties the cache, bounded bookkeeping) and `test/analyticsCache.test.mjs` (key changes with every saved click, range, plan retention; hit returns the stored text; off when TTL 0 or Redis fails): 11/11 pass. Existing redirect, QR, custom-domain, admin, environment, observability, engagement, assistant cache-fence and MCP tests pass. `frontend/test/settings-nginx.sh` now also checks that `/r/` answers 429 after the burst (101 allowed, then 429): passes. Two workspace tests fail the same way on the unchanged code (pre-existing: `browserIdentity.test.mjs` Prisma import, `workspacePostgres` local database).
+
+**Side fixes found while wiring the invalidation:** an admin hard delete did not clear the link's Redis entry (it kept redirecting until `CACHE_TTL_SECONDS`, 6 h); account deletion removed Redis entries without telling other processes. Both now clear Redis and every process's memory.
+
+**Run plan (stage M data, reset before each run, watchdog on):**
+
+| Step | Bench settings | Tests |
+|---|---|---|
+| B0 | `BENCH_REDIRECT_FAST_PATH=false BENCH_REDIRECT_MEMORY_CACHE_MAX=0 BENCH_REDIRECT_LIMIT_AT_EDGE=false BENCH_NGINX_REDIRECT_LIMIT=off BENCH_ANALYTICS_CACHE_TTL=0` | T1, T8 |
+| C18 | B0 + `BENCH_REDIRECT_FAST_PATH=true` | T1, T8 |
+| C19 | + `BENCH_REDIRECT_MEMORY_CACHE_MAX=10000` | T1, T8 |
+| C20 | + `BENCH_REDIRECT_LIMIT_AT_EDGE=true BENCH_NGINX_REDIRECT_LIMIT=on` | T1, T8 |
+| C21 | + `BENCH_ANALYTICS_CACHE_TTL=30` (all on = compose defaults) | T8, T3 |
+| C22 | all on + `compose.bench-roles.yml` | T1, T8 |
+| final | best set-up, 3 runs each, against B0 × 3 | T1, T8 |
+
+- **Results:** not measured. User decision 2026-12-08: the changes are kept unmeasured for now, and every number in section 9 stays the C8–C16 result. The run plan above and `bench/run-stage8.ps1` are ready if this stage is measured later.
+
 ---
 
 ## 8. Change log
@@ -1228,6 +1263,11 @@ Every change made during testing, in order.
 
 | # | Date | Change | Files | Why | Before | After | Kept? |
 |---|---|---|---|---|---|---|---|
+| C22 | 2026-12-08 | **App code + bench config:** `SERVICE_ROLE=redirect` (redirect-only app, no sockets/assistant) and `scripts/start-roles.mjs` (main + redirect process in one container, one shared CPU limit); bench override moves 0.5 CPU from Postgres to the backend | `backend/server.js`, `backend/src/redirectApp.js`, `backend/scripts/start-roles.mjs`, `backend/Dockerfile`, `compose.bench-roles.yml`, `bench/nginx/00-pburls-roles.conf` | T8: one Node process is the limit while Postgres has ~1 CPU spare | pending | pending | pending (production config unchanged until measured) |
+| C21 | 2026-12-08 | **App code:** analytics answers (overview, timeseries, geo, devices, referrers) cached 30 s in Redis, key = link + stored click count + range + plan retention; access checked before the cache | `backend/src/services/analyticsCache.js`, `backend/src/controllers/analytics.controller.js` | 6 heavy requests per analytics page, repeated by refreshes, polls and viewers | pending | pending | pending |
+| C20 | 2026-12-08 | **Config + app code:** `/r/` rate limit in Nginx (`limit_req`, 100/min per IP, burst 100; main site and custom domains); backend skips its Redis limiter with `REDIRECT_RATE_LIMIT_AT_EDGE=true` (production compose sets it) | `frontend/nginx-limits.conf`, `frontend/nginx-redirect-limit.conf`, `frontend/nginx-routes.conf`, `frontend/Dockerfile`, `infrastructure/scripts/custom-domains.py`, `infrastructure/compose.production.yml`, `backend/src/routes/redirect.route.js` | one Redis round trip per redirect only to count requests | pending | pending | pending |
+| C19 | 2026-12-08 | **App code:** in-process LRU of hot redirect lookups (10,000 links, 30 s TTL) with pub/sub invalidation from every link change (edit, deactivate, tracking mode, assistant writes, account deletion, admin delete) | `backend/src/services/redirectMemoryCache.js`, `backend/src/services/url.service.js`, `backend/src/services/cache.service.js`, `backend/src/assistant/tools/cacheFence.js`, `backend/src/services/profile.service.js`, `backend/src/controllers/admin.controller.js`, `backend/server.js` | popular links need a Redis round trip on every click | pending | pending | pending |
+| C18 | 2026-12-08 | **App code:** redirect fast path (`/r/` before helmet, CORS, body/cookie parsers, request scope and the API routers) | `backend/src/routes/redirect.route.js`, `backend/src/app.js`, `backend/src/controllers/url.controller.js` | ~7 middlewares and ~20 route checks per redirect that it never uses | pending | pending | pending |
 | C17 | 2026-11-29 | **Bench only:** optional role split (`redirect` service for `/r/`, `backend` for the API) with Nginx overrides and `bench/split.ps1`; production unchanged | `compose.bench.yml`, `compose.bench-split.yml`, `bench/nginx/*`, `bench/split.ps1`, `bench/reset.ps1`, `bench/watchdog.ps1`, `bench/obs/bench.alloy`, `bench/chart-steps.mjs`, `bench/sync-src.ps1` | T8: one backend process is the shared bottleneck | mixed capacity 400 actions/s | split A (0.75+0.75): 200; split B (1+1): 400, so no gain on this laptop | **no** (kept off; re-test on real servers) |
 | C16 | 2026-11-29 | **App code:** the plan/subscription read is shared within one HTTP request (`AsyncLocalStorage` memo); never across requests, so entitlements stay read from PostgreSQL per request | `backend/src/utils/requestScope.js` (new), `backend/src/app.js`, `backend/src/services/planLimitService.js` | the same plan lookup ran 3× per create (~12 of ~14 queries) | ~13.7 queries per create; capacity 100/s | **~6.9 queries per create; capacity 300 creates/s**; limits still exact | yes |
 | C15 | 2026-11-29 | **App code:** creates for plans without a link limit skip the advisory lock and transaction (one INSERT); limited plans unchanged | `backend/src/services/linkCreationQuota.js`, `bench/check-create-limits.mjs` (new) | at 200 creates/s, 430 requests waited for one of 10 pg connections held by lock transactions | 430 waiting at 200/s | 0 waiting (capacity unchanged until C16: backend CPU next) | yes |

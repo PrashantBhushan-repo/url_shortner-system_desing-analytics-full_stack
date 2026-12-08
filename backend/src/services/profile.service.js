@@ -10,6 +10,7 @@ import {
   findActiveRefreshTokenByHash,
 } from "../repositories/user.repository.js";
 import { getRedisClient } from "../config/redisClient.js";
+import { forgetRedirects } from "./redirectMemoryCache.js";
 import { sendEmail } from "../utils/mailer.js";
 import prisma from "../config/prismaClient.js";
 import { AppError } from '../utils/AppError.js';
@@ -297,6 +298,8 @@ export const deleteUserAccount = async ({ currentPassword }, user) => {
     // Deleting the account must not report a false failure after DB commit.
     console.warn('Account removed; cached link cleanup needs attention.');
   }
+  // Every backend process drops its in-memory copies of the deleted links (C19).
+  await forgetRedirects(deletedCodes);
 
   return true;
 };
