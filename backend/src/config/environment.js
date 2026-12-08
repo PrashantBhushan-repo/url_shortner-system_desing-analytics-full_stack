@@ -72,7 +72,7 @@ export function validateEnvironment(env = process.env) {
       errors.push(`${key} must be an integer between 1 and 65535`);
     }
   }
-  for (const key of ['OTEL_SDK_DISABLED', 'SMTP_SECURE', 'DISABLE_CHILD_WORKER', 'IS_CHILD_WORKER', 'BYPASS_EMAIL_ERROR', 'OBSERVABILITY_ENABLED', 'REDIRECT_RATE_LIMIT_AT_EDGE', 'REDIRECT_FAST_PATH']) {
+  for (const key of ['OTEL_SDK_DISABLED', 'SMTP_SECURE', 'DISABLE_CHILD_WORKER', 'IS_CHILD_WORKER', 'BYPASS_EMAIL_ERROR', 'OBSERVABILITY_ENABLED', 'REDIRECT_RATE_LIMIT_AT_EDGE', 'REDIRECT_FAST_PATH', 'REDIRECT_REDIS_CACHE']) {
     if (env[key] !== undefined && !['true', 'false'].includes(env[key])) errors.push(`${key} must be true or false`);
   }
   for (const key of ['OBS_REQUEST_LOG_SAMPLE_RATIO', 'OBS_TRACE_SAMPLE_RATIO', 'OTEL_TRACES_SAMPLER_ARG']) {

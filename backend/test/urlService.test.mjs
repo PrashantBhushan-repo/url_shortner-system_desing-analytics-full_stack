@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-let cached=null, record=null, updates=null, gating=null, invalidated=[], customDomains=[], ownedRecord=null;
+let cached=null, record=null, updates=null, gating=null, invalidated=[], customDomains=[], ownedRecord=null, cacheCalls=0;
 const row={id:1n,user_id:'owner',long_url:'https://example.com',short_code:'oldcode',is_active:true,custom_alias:true,expires_at:new Date('2030-01-01'),created_at:new Date('2026-01-01'),clicks_count:9};
 mock.module('../src/repositories/url.repository.js',{namedExports:{
   createUrl:async(long,code,alias,expires,user)=>({...row,long_url:long,short_code:code,custom_alias:alias,expires_at:expires,user_id:user}),
@@ -11,7 +11,7 @@ mock.module('../src/repositories/url.repository.js',{namedExports:{
   updateUrl:async(...args)=>{updates=args;return {...row,long_url:args[1],short_code:args[2],expires_at:args[4]};},
   deactivateUrl:async()=>true,listUrlsForUser:async()=>[],listUrlsPageForUser:async()=>({items:[],total:0}),findById:async()=>record,
 }});
-mock.module('../src/services/cache.service.js',{namedExports:{getCachedUrl:async()=>cached,setCachedUrl:async(_code,value)=>{cached=value;},invalidateCache:async code=>invalidated.push(code)}});
+mock.module('../src/services/cache.service.js',{namedExports:{getCachedUrl:async()=>{cacheCalls+=1;return cached;},setCachedUrl:async(_code,value)=>{cacheCalls+=1;cached=value;return true;},invalidateCache:async code=>invalidated.push(code)}});
 mock.module('../src/services/planLimitService.js',{namedExports:{validateUrlGating:async(_id,params)=>{gating=params;return {expiresAt:params.expiresAt??new Date('2027-01-01')};}}});
 mock.module('../src/config/config.js',{namedExports:{config:{baseUrl:'https://short.example'}}});
 mock.module('../src/config/prismaClient.js',{defaultExport:{customDomain:{findMany:async()=>customDomains}}});
@@ -39,6 +39,24 @@ test('cached redirects still expire; legacy cache cannot skip database validatio
   cached=null;record=row;
   await service.getOriginalUrl('oldcode');
   assert.equal(cached.isActive,true);assert.equal(cached.expiresAt,row.expires_at);
+});
+
+test('REDIRECT_REDIS_CACHE=false reads PostgreSQL every time and never touches the Redis link cache',async()=>{
+  process.env.REDIRECT_REDIS_CACHE='false';
+  try {
+    cached={id:'1',longUrl:'https://stale.example',isActive:true,expiresAt:null,customDomainId:null,trackingEnabled:false};
+    record=row;cacheCalls=0;
+    const first=await service.getOriginalUrl('oldcode');
+    const second=await service.getOriginalUrl('oldcode');
+    assert.equal(first.longUrl,row.long_url);assert.equal(second.longUrl,row.long_url);
+    assert.equal(first.isCacheHit,false);assert.equal(cacheCalls,0);
+    record={...row,is_active:false};
+    await assert.rejects(service.getOriginalUrl('oldcode'),error=>error.statusCode===410);
+  } finally {delete process.env.REDIRECT_REDIS_CACHE;cached=null;record=null;}
+  // Default: the Redis link cache is used again.
+  record=row;cacheCalls=0;
+  await service.getOriginalUrl('oldcode');
+  assert.equal(cacheCalls,2);record=null;cached=null;
 });
 
 test('editing only a destination preserves expiry and does not gate an unchanged alias',async()=>{

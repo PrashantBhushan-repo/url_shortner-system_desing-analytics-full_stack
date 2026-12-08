@@ -83,6 +83,11 @@ const redirectFields = (data) => ({
   isActive: data.isActive, expiresAt: data.expiresAt,
 });
 
+// REDIRECT_REDIS_CACHE=false: redirects skip the Redis link cache and read PostgreSQL every time. Only for measuring
+// what each cache layer is worth (report Stage 9). The memory cache stays empty then too, because it stores only
+// values Redis confirmed. The click queue and every other Redis use are unaffected.
+const redisLinkCacheOn = () => process.env.REDIRECT_REDIS_CACHE !== "false";
+
 export const getOriginalUrl = async (shortCode) => {
   // 1. This process's memory (C19): no network at all for popular links.
   const lookupStarted = redirectMemoryCache.lookupStarted();
@@ -96,7 +101,8 @@ export const getOriginalUrl = async (shortCode) => {
   }
 
   // 2. Redis.
-  const cachedUrl = await getCachedUrl(shortCode);
+  const redisOn = redisLinkCacheOn();
+  const cachedUrl = redisOn ? await getCachedUrl(shortCode) : null;
   if (cachedUrl?.longUrl && cachedUrl.isActive !== undefined && cachedUrl.expiresAt !== undefined && cachedUrl.customDomainId !== undefined && cachedUrl.trackingEnabled !== undefined) {
     assertRedirectable(cachedUrl);
     redirectMemoryCache.remember(shortCode, redirectFields(cachedUrl), lookupStarted);
@@ -131,7 +137,7 @@ export const getOriginalUrl = async (shortCode) => {
     isCacheHit: false,
   };
 
-  const stored = await setCachedUrl(shortCode, urlData, undefined, cachedUrl?.cacheGeneration || '0');
+  const stored = redisOn && await setCachedUrl(shortCode, urlData, undefined, cachedUrl?.cacheGeneration || '0');
   // Kept in memory only when Redis accepted the value: a refused fill means the link changed meanwhile.
   if (stored) redirectMemoryCache.remember(shortCode, redirectFields(urlData), lookupStarted);
 

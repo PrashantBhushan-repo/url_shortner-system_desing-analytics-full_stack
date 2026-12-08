@@ -29,6 +29,7 @@ x-app-env: &app-env
   # turn them on one by one with these variables (same image for every step).
   REDIRECT_FAST_PATH: ${BENCH_REDIRECT_FAST_PATH:-true}                  # C18 /r/ before the API middleware
   REDIRECT_MEMORY_CACHE_MAX: ${BENCH_REDIRECT_MEMORY_CACHE_MAX:-10000}   # C19 in-process LRU (0 = off)
+  REDIRECT_REDIS_CACHE: ${BENCH_REDIRECT_REDIS_CACHE:-true}              # Stage 9: false = redirects read PostgreSQL only
   REDIRECT_RATE_LIMIT_AT_EDGE: ${BENCH_REDIRECT_LIMIT_AT_EDGE:-true}     # C20 Nginx limits /r/, no Redis limiter
   ANALYTICS_CACHE_TTL_SECONDS: ${BENCH_ANALYTICS_CACHE_TTL:-30}          # C21 analytics answers cache (0 = off)
   CREATE_URL_RATE_LIMIT_MAX: "100000000"
