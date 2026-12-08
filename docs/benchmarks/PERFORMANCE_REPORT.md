@@ -1256,6 +1256,63 @@ Planned: same k6 script on a temporary t3.small.
 
 - **Results:** not measured. User decision 2026-12-08: the changes are kept unmeasured for now, and every number in section 9 stays the C8–C16 result. The run plan above and `bench/run-stage8.ps1` are ready if this stage is measured later.
 
+### Stage 9: What each redirect cache layer is worth (2026-12-09 03:00–03:45)
+**Question:** a redirect looks a link up in up to three places: the in-process memory cache (C19), then Redis, then PostgreSQL. How much does each layer take off the layer below it, and does it raise capacity?
+
+**Method (ablation, user's option B: one T1 ramp per layer, so single runs, not medians):**
+- Same image, data (stage M), limits (profile P) and code for every run: C8–C16, C18 fast path, C20 Nginx limit, C21 analytics cache all on. Only the cache layers change:
+
+| Layer | Redis link cache | Memory cache | Settings |
+|---|---|---|---|
+| L0 | off | off | `BENCH_REDIRECT_REDIS_CACHE=false BENCH_REDIRECT_MEMORY_CACHE_MAX=0` |
+| L1 | on | off | `BENCH_REDIRECT_REDIS_CACHE=true BENCH_REDIRECT_MEMORY_CACHE_MAX=0` |
+| L2 | on | 10,000 links, 30 s | `BENCH_REDIRECT_REDIS_CACHE=true BENCH_REDIRECT_MEMORY_CACHE_MAX=10000` |
+
+- New bench-only switch `REDIRECT_REDIS_CACHE=false` makes redirects skip the Redis link cache (default on; production unchanged; unit test in `backend/test/urlService.test.mjs`).
+- Each run started from a reset (database from the snapshot, Redis empty, backend restarted, so every cache starts cold and every counter at 0). Run order L0 → L1 → L2, then **L0 again** to check whether the laptop drifted over the 45 minutes.
+- Collected per run: steps and capacity (`analyze-steps.mjs`), cache hits/misses per layer (backend `/metrics`), link lookups that reached PostgreSQL (`pg_stat_statements`, `findByShortCode`), CPU per container per step (new [`bench/step-cpu.mjs`](../../bench/step-cpu.mjs): cAdvisor, last 40 s of each 60 s step). Runner: [`bench/run-stage9.ps1`](../../bench/run-stage9.ps1); raw files in `D:\bench\stage9-*`.
+- Conditions: on mains, 0 standby events in every run, 3.0–3.8 GB RAM free at the start of each run.
+
+**Where each redirect lookup was answered (whole run):**
+
+| Layer | Lookups | Memory hits | Redis hits | Reached PostgreSQL | Share answered by a cache |
+|---|---|---|---|---|---|
+| L0 (run 1) | 264,795 | n/a | n/a | 264,795 (100%) | 0% |
+| L0 (repeat) | 211,923 | n/a | n/a | 211,923 (100%) | 0% |
+| L1 | 294,492 | n/a | 169,268 (57.5%) | 125,224 (42.5%) | **57.5%** |
+| L2 | 243,042 | 94,936 (39.1%) | 40,518 (16.7%) | 107,588 (44.3%) | **55.7%** |
+
+- The counters agree with each other: in every run, Redis misses = lookups that reached PostgreSQL exactly.
+- The hit rate is about 56–58% (not 90%+) because T1 spreads clicks over a popularity-skewed set of the 1M links and each run starts cold; many links are clicked only once in a run.
+- **Redis** takes 57.5% of link lookups off PostgreSQL.
+- **The memory cache** answers 39% of lookups without leaving the process, so only 61% of lookups go on to Redis (L1: 100%). It does **not** take more off PostgreSQL (44.3% vs 42.5%): it only keeps links Redis already confirmed, so it moves hits from Redis into memory rather than adding new ones.
+
+**Capacity and p95 per step (single runs):**
+
+| Target req/s | L0 run 1 p95 | L0 repeat p95 | L1 p95 | L2 p95 |
+|---|---|---|---|---|
+| 400 | 2.7 ms | 3.2 ms | 4.1 ms | 4.5 ms |
+| 600 | 4.8 ms | 8.2 ms | 9.6 ms | 9.5 ms |
+| 800 | 6.0 ms | 13.7 ms | 39.2 ms | 95.7 ms (one 3.6 s spike) |
+| 1,000 | 17.7 ms | 108 ms (fail) | 97.9 ms | 82.1 ms |
+| 1,250 | 1,498 ms (fail) | not run | 178 ms (fail) | stopped |
+| **Capacity** | **1,000** | **800** | **1,000** | **1,000** |
+
+**CPU cores used per container (average of the step's last 40 s):**
+
+| At 800 req/s | L0 run 1 | L0 repeat | L1 | L2 | Limit |
+|---|---|---|---|---|---|
+| PostgreSQL | 0.52 | 0.55 | **0.42** | **0.45** | 2.0 |
+| Backend | 0.64 | 0.76 | 0.76 | 0.81 | 1.5 |
+| Redis | 0.21 | 0.25 | 0.34 | 0.34 | 0.5 |
+| Worker | 0.66 | 0.75 | 0.72 | 0.79 | 1.0 |
+
+**What this shows:**
+1. **No layer changed capacity on this laptop.** All runs land at 800–1,000 req/s, and the **same L0 settings gave 1,000 and then 800 req/s 35 minutes apart**. Run-to-run noise is as large as any difference between layers, so the p95 differences in the table are **not** attributed to the caches (finding F34).
+2. **PostgreSQL is not the redirect bottleneck, even with no cache:** at 800 req/s with every lookup going to the database, it used 0.52–0.55 of its 2 CPUs; at the failing step no container was at its limit. This matches F28: the limit is the laptop's path between k6 and the containers.
+3. **What the caches do buy (measured):** Redis takes 57.5% of link lookups off PostgreSQL and lowers its CPU at 800 req/s by about 20% (0.52–0.55 → 0.42–0.45), at the cost of more Redis CPU (+0.1 core). The memory cache keeps 39% of lookups away from Redis. These are the savings that matter once the database or Redis becomes the limit (bigger traffic, a smaller database server, or a network hop to a managed Redis).
+4. These are single runs. To quote a capacity per layer, the rule is median of 3 at a **fixed** load (e.g. 800 req/s for 5 min, order rotated), on a machine without the F28 limit.
+
 ---
 
 ## 8. Change log
@@ -1263,6 +1320,7 @@ Every change made during testing, in order.
 
 | # | Date | Change | Files | Why | Before | After | Kept? |
 |---|---|---|---|---|---|---|---|
+| C23 | 2026-12-09 | **Bench switch + tools:** `REDIRECT_REDIS_CACHE=false` skips the Redis link cache (default on, production unchanged); per-layer runner and per-step container CPU tool | `backend/src/services/url.service.js`, `backend/src/config/environment.js`, `compose.bench.yml`, `bench/run-stage9.ps1`, `bench/step-cpu.mjs` | Stage 9: measure each cache layer on its own | n/a | Redis takes 57.5% of lookups off PostgreSQL; memory cache answers 39% of lookups; capacity unchanged (laptop-bound, single runs) | yes (switch stays on by default) |
 | C22 | 2026-12-08 | **App code + bench config:** `SERVICE_ROLE=redirect` (redirect-only app, no sockets/assistant) and `scripts/start-roles.mjs` (main + redirect process in one container, one shared CPU limit); bench override moves 0.5 CPU from Postgres to the backend | `backend/server.js`, `backend/src/redirectApp.js`, `backend/scripts/start-roles.mjs`, `backend/Dockerfile`, `compose.bench-roles.yml`, `bench/nginx/00-pburls-roles.conf` | T8: one Node process is the limit while Postgres has ~1 CPU spare | pending | pending | pending (production config unchanged until measured) |
 | C21 | 2026-12-08 | **App code:** analytics answers (overview, timeseries, geo, devices, referrers) cached 30 s in Redis, key = link + stored click count + range + plan retention; access checked before the cache | `backend/src/services/analyticsCache.js`, `backend/src/controllers/analytics.controller.js` | 6 heavy requests per analytics page, repeated by refreshes, polls and viewers | pending | pending | pending |
 | C20 | 2026-12-08 | **Config + app code:** `/r/` rate limit in Nginx (`limit_req`, 100/min per IP, burst 100; main site and custom domains); backend skips its Redis limiter with `REDIRECT_RATE_LIMIT_AT_EDGE=true` (production compose sets it) | `frontend/nginx-limits.conf`, `frontend/nginx-redirect-limit.conf`, `frontend/nginx-routes.conf`, `frontend/Dockerfile`, `infrastructure/scripts/custom-domains.py`, `infrastructure/compose.production.yml`, `backend/src/routes/redirect.route.js` | one Redis round trip per redirect only to count requests | pending | pending | pending |
@@ -1317,7 +1375,7 @@ Every change made during testing, in order.
 
 **Not measured (left out instead of guessed):**
 - primary database CPU at a fixed load, before vs after
-- Redis cache hit %
+- Redis cache hit % as a median of 3 (single runs in Stage 9: Redis alone 57.5%, Redis + memory 55.7%, memory 39.1% of lookups)
 - click → dashboard live-update latency
 - DAU estimate on profile S
 - real-AWS calibration (Stage 7)
@@ -1352,6 +1410,7 @@ Problems found by reading the code, before testing. Each is tested and moved to 
 | F27 | **Laptop sleeps during tests:** it ran on battery and Windows enters Modern Standby after 3 min without input (5 min on mains). T1 for C10 froze at step 2 for 2 h 10 min (21:47:40 → 23:57:22) and is invalid; standby also hit the C10 correctness check (21:33–21:44: counts still valid, only paused) | Windows power settings | invalid runs | fixed for testing: automatic sleep off (`powercfg /change standby-timeout-ac 0`, `-dc 0`). Restore after testing: `standby-timeout-ac 5`, `-dc 3` (saved in `D:enchpower-settings-before.txt`) |
 | F28 | At 1,250 req/s the whole path stalls while every container still has CPU to spare (all drop together; k6 VUs all waiting, 2,078 requests not started). The hold-up is outside the app containers: Docker Desktop's Windows-to-Linux port forwarding or k6 on Windows (both outside the limits) | laptop test set-up | caps what this laptop can measure, not necessarily the app | open: to investigate |
 | F29 | **Analytics read ~one disk page per click:** clicks are stored in arrival order, so a link's clicks are scattered across the whole 3.9 GB `Click` table. The `(url_id, clicked_at)` index finds them, but every row is then fetched from a different 8 KB page. Busiest link, 30-day timeseries: 477,773 rows → 479,612 pages (419,229 = ~3.2 GB from disk), **70 s**; plus a sort spilling to disk (`work_mem` 16 MB). Medium link overview: 7,686 rows → 7,724 pages, 0.9–1.2 s. Every analytics endpoint queries raw clicks (F4) | `backend/src/services/analytics.service.js`, `Click` table layout | analytics page for a busy link takes 2.5 min; the overview hits Nginx's 60 s limit (504) | **fixed in C11 + C12**: busiest-link analytics page 141.8 s → 4.5 s (warm); overview 3.3 s still open |
+| F34 | **Large run-to-run variation on the laptop:** the same T1 settings (Stage 9 L0) gave capacity 1,000 and then 800 req/s 35 minutes apart (p95 at 1,000 req/s: 17.7 → 108 ms), with mains power, no standby and enough RAM | laptop test set-up (heat, background load, WSL memory; related to F28) | single runs cannot tell apart changes smaller than ~25%; quote medians of 3 with order rotated | open |
 | F30 | MCP tool `list_links` passed a user id where a user object was expected and its paging arguments were ignored, so it always returned 0 links | `backend/src/mcp/tools/url.tools.js` | AI/MCP clients could never list links | **fixed in C13** |
 | F31 | "My links" still counts the clicks of **every** link of the account on each request (for the "Total clicks" number and the "most clicks" sort). For 46,549 links, 10 users at once hold the database at 100% CPU (p95 2.3 s) | `backend/src/repositories/url.repository.js` | heavy accounts load the database | **fixed in C14** (stored counter): 10 heavy users 6.7 → 15.3 req/s |
 | F32 | The running worker (`worker/index.js`) never sends `click.created` webhooks; only the unused `src/worker/index.js` does. Customers who register a webhook receive nothing | `backend/worker/index.js`, `backend/src/worker/index.js` | product bug (not performance) | open: outside this work |

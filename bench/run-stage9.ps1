@@ -15,7 +15,7 @@ Set-Location $repo
 $dir = "D:\bench\stage9-$(Get-Date -Format yyyyMMdd-HHmmss)"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $log = Join-Path $dir 'stage9.log'
-function Write-Log($text) { $line = "$(Get-Date -Format s) $text"; Add-Content $log $line; $line }
+function Write-Log($text) { $line = "$(Get-Date -Format s) $text"; try { Add-Content $log $line -ErrorAction Stop } catch { Start-Sleep 1; Add-Content $log $line -ErrorAction SilentlyContinue }; $line }
 
 $fixed = @{ BENCH_REDIRECT_FAST_PATH = 'true'; BENCH_REDIRECT_LIMIT_AT_EDGE = 'true'; BENCH_NGINX_REDIRECT_LIMIT = 'on'; BENCH_ANALYTICS_CACHE_TTL = '30' }
 $layerSettings = @{
@@ -55,7 +55,9 @@ foreach ($layer in $Layers) {
   Write-Log "layer ${layer}: backend sees $envSeen"
 
   # Rule: never measure while Windows is short of memory (a stall invalidated runs before, F25/F27).
-  wsl -d docker-desktop -u root -e sh -c "sync; echo 3 > /proc/sys/vm/drop_caches"
+  # Give memory WSL no longer uses back to Windows (drop page cache, compact), then wait for Windows to see it.
+  wsl -d docker-desktop -u root -e sh -c "sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory"
+  Start-Sleep 20
   $free = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
   if ($free -lt $MinFreeGb) { Write-Log "STOPPED before ${layer}: only $free GB RAM free (need $MinFreeGb)"; exit 2 }
   $mains = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStatus | Select-Object -First 1).PowerOnline
