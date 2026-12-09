@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PBURLS - Performance Engineering Report (one page)</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 210mm; height: 297mm; }
+  body {
+    font-family: "Segoe UI", Inter, Arial, sans-serif; color: #1c2430; font-size: 7.75pt; line-height: 1.32;
+    padding: 7mm 8mm 6mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; overflow: hidden;
+  }
+  :root { --navy: #14213d; --teal: #0f766e; --teal-l: #e6f4f2; --amber: #b45309; --amber-l: #fdf3e4; --red: #b91c1c; --red-l: #fdecec; --grey: #5b6574; --line: #d8dee6; --bg: #f5f7fa; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2.2px solid var(--navy); padding-bottom: 2.2mm; }
+  h1 { font-size: 14.5pt; color: var(--navy); letter-spacing: -0.2px; line-height: 1.15; }
+  h1 span { color: var(--teal); }
+  .sub { font-size: 7.6pt; color: var(--grey); margin-top: 0.6mm; }
+  .who { text-align: right; font-size: 7.3pt; color: var(--grey); line-height: 1.45; }
+  .who b { color: var(--navy); font-size: 8.4pt; }
+  .who a { color: var(--teal); text-decoration: none; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.6mm; margin: 2.4mm 0 2.2mm; }
+  .kpi { background: var(--navy); color: #fff; border-radius: 1.6mm; padding: 1.5mm 1.8mm; }
+  .kpi .v { font-size: 12.5pt; font-weight: 700; color: #7ee0d3; line-height: 1.1; }
+  .kpi .l { font-size: 6.7pt; color: #dbe3ef; line-height: 1.25; margin-top: 0.4mm; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3.2mm; }
+  section { margin-bottom: 2.1mm; }
+  h2 { font-size: 8.7pt; color: #fff; background: var(--teal); display: inline-block; padding: 0.5mm 2mm; border-radius: 1mm; margin-bottom: 1.2mm; }
+  h2 .n { opacity: .8; margin-right: 1mm; }
+  h3 { font-size: 7.7pt; color: var(--navy); margin: 1.2mm 0 0.6mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.2pt; }
+  th { background: var(--bg); color: var(--navy); text-align: left; font-weight: 600; padding: 0.55mm 1.1mm; border-bottom: 1px solid var(--line); }
+  td { padding: 0.5mm 1.1mm; border-bottom: 1px solid #edf0f4; vertical-align: top; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .big { font-weight: 700; color: var(--teal); }
+  .x { font-weight: 700; color: var(--navy); white-space: nowrap; }
+  ul { padding-left: 3.2mm; }
+  li { margin-bottom: 0.35mm; }
+  .muted { color: var(--grey); }
+  .note { font-size: 6.6pt; color: var(--grey); margin-top: 0.6mm; line-height: 1.3; }
+  /* architecture */
+  .arch { border: 1px solid var(--line); border-radius: 1.4mm; padding: 1.3mm 1.6mm; margin-bottom: 1.3mm; }
+  .arch.before { background: var(--red-l); border-color: #f3c7c7; }
+  .arch.now { background: var(--teal-l); border-color: #b9e1db; }
+  .arch .tag { font-weight: 700; font-size: 7.3pt; margin-bottom: 0.7mm; }
+  .arch.before .tag { color: var(--red); }
+  .arch.now .tag { color: var(--teal); }
+  .flow { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6mm; margin: 0.5mm 0; }
+  .lane { font-size: 6.1pt; font-weight: 700; color: var(--grey); width: 13.5mm; text-transform: uppercase; letter-spacing: .2px; }
+  .box { background: #fff; border: 1px solid #c9d1dc; border-radius: 1mm; padding: 0.35mm 1.1mm; font-size: 6.75pt; white-space: nowrap; }
+  .box.bad { border-color: #e7a3a3; color: #8a1c1c; }
+  .box.good { border-color: #86cfc4; color: #0b5d56; font-weight: 600; }
+  .box.new { border-style: dashed; }
+  .ar { color: var(--grey); font-size: 7pt; }
+  /* method steps */
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps li { counter-increment: s; position: relative; padding-left: 4.2mm; margin-bottom: 0.55mm; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0.1mm; width: 3.1mm; height: 3.1mm; border-radius: 50%; background: var(--navy); color: #fff; font-size: 5.9pt; font-weight: 700; text-align: center; line-height: 3.1mm; }
+  .ramp { display: flex; align-items: flex-end; gap: 0.6mm; height: 10mm; margin: 0.6mm 0 0.4mm 0; }
+  .ramp div { flex: 1; background: #9fd6cf; border-radius: 0.4mm 0.4mm 0 0; font-size: 5.4pt; font-weight: 700; color: #0b5d56; text-align: center; display: flex; align-items: flex-end; justify-content: center; min-height: 2.4mm; line-height: 1; padding-bottom: 0.3mm; }
+  .ramp div.f { background: #f0a8a8; color: #7a1414; }
+  /* journey */
+  .journey td:first-child { font-weight: 700; color: var(--navy); width: 3mm; }
+  .pill { display: inline-block; font-size: 6.2pt; font-weight: 700; padding: 0 1mm; border-radius: 0.8mm; background: var(--navy); color: #fff; }
+  .callout { background: var(--amber-l); border-left: 2px solid var(--amber); padding: 1.1mm 1.6mm; border-radius: 0 1mm 1mm 0; }
+  .callout b { color: var(--amber); }
+  .good-c { background: var(--teal-l); border-left: 2px solid var(--teal); padding: 1.1mm 1.6mm; border-radius: 0 1mm 1mm 0; margin-bottom: 1.2mm; }
+  footer { position: absolute; left: 8mm; right: 8mm; bottom: 4.5mm; font-size: 6.3pt; color: var(--grey); border-top: 1px solid var(--line); padding-top: 0.9mm; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>PBURLS: URL Shortener + Click Analytics &mdash; <span>Performance Engineering Report</span></h1>
+    <div class="sub">Load-tested on a fixed 5.5-CPU budget with 10M clicks of data. Every number below is measured; nothing is estimated unless marked ~.</div>
+  </div>
+  <div class="who">
+    <b>Prashant Bhushan</b><br>
+    prashant.bhushan.tech@gmail.com<br>
+    <a href="https://github.com/PrashantBhushan-repo/url_shortner-system_desing-analytics-full_stack">github.com/PrashantBhushan-repo/url_shortner-system_desing-analytics-full_stack</a><br>
+    Nov&ndash;Dec 2026
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="v">2&times;</div><div class="l">redirect capacity<br>400 &rarr; 800 req/s</div></div>
+  <div class="kpi"><div class="v">36&times;</div><div class="l">analytics page (busiest)<br>141.8 s &rarr; 3.9 s</div></div>
+  <div class="kpi"><div class="v">5&times;</div><div class="l">clicks saved / s<br>~200 &rarr; &ge;1,000</div></div>
+  <div class="kpi"><div class="v">6&times;</div><div class="l">"My links", heavy users<br>2.6 &rarr; 15.7 req/s</div></div>
+  <div class="kpi"><div class="v">2&times;</div><div class="l">link creation<br>100 &rarr; 200 /s</div></div>
+  <div class="kpi"><div class="v">0</div><div class="l">clicks lost<br>counts exact on 1M links</div></div>
+</div>
+
+<div class="grid">
+<!-- ================= LEFT COLUMN ================= -->
+<div>
+
+<section>
+  <h2><span class="n">1</span>Resources &amp; machine limits</h2>
+  <table>
+    <tr><th style="width:19mm">What I had</th><th>Value</th></tr>
+    <tr><td>Laptop</td><td>Ryzen 5 5625U (6 cores / 12 threads) &middot; 15.3 GB RAM &middot; NVMe &middot; Win 11</td></tr>
+    <tr><td>Docker VM</td><td>8 threads, <b>6.5 GB RAM</b>; all data on the D: drive</td></tr>
+    <tr><td>Load generator</td><td>k6 v2.3 on Windows, outside every container limit</td></tr>
+    <tr><td>Test data</td><td><b>10k users &middot; 1M links &middot; 10M clicks</b>, skewed like real traffic</td></tr>
+  </table>
+  <h3>Fixed app budget "profile P": 5.5 CPU / 4.4 GB (never raised to win a test)</h3>
+  <table>
+    <tr><th>Container</th><th class="num">CPU</th><th class="num">RAM</th><th>Role</th></tr>
+    <tr><td>PostgreSQL 15</td><td class="num">2.0</td><td class="num">2 GB</td><td>links, clicks, analytics</td></tr>
+    <tr><td>Backend (Node/Express)</td><td class="num">1.5</td><td class="num">1 GB</td><td>redirects, API, sockets</td></tr>
+    <tr><td>Worker (BullMQ)</td><td class="num">1.0</td><td class="num">768 MB</td><td>saves clicks, rollups</td></tr>
+    <tr><td>Redis</td><td class="num">0.5</td><td class="num">512 MB</td><td>cache, queue, pub/sub</td></tr>
+    <tr><td>Nginx + frontend</td><td class="num">0.5</td><td class="num">128 MB</td><td>entry point</td></tr>
+  </table>
+  <div class="note">Monitoring (Prometheus, Grafana, Alloy) has its own limits outside this budget. <b>Known ceiling of the set-up:</b> around 1,000&ndash;1,250 req/s the laptop itself (k6 + Docker networking) stalls while containers still have spare CPU.</div>
+</section>
+
+<section>
+  <h2><span class="n">2</span>Architecture: before vs now</h2>
+  <div class="arch before">
+    <div class="tag">BEFORE (first baseline)</div>
+    <div class="flow"><span class="lane">Redirect</span><span class="box">Nginx</span><span class="ar">&rarr;</span><span class="box bad">Express: 7 middlewares</span><span class="ar">&rarr;</span><span class="box bad">Redis limiter</span><span class="ar">&rarr;</span><span class="box">Redis cache</span><span class="ar">&rarr;</span><span class="box">Postgres</span></div>
+    <div class="flow"><span class="lane">Clicks</span><span class="box bad">1 queue job / click</span><span class="ar">&rarr;</span><span class="box bad">Worker: 3 DB writes / click</span><span class="box bad">KEYS scan / click</span></div>
+    <div class="flow"><span class="lane">Dashboard</span><span class="box bad">GROUP BY on raw clicks</span><span class="box bad">My links: full 16 MB list</span></div>
+  </div>
+  <div class="arch now">
+    <div class="tag">NOW</div>
+    <div class="flow"><span class="lane">Redirect</span><span class="box new good">Nginx limit &dagger;</span><span class="ar">&rarr;</span><span class="box new good">/r/ fast path &dagger;</span><span class="ar">&rarr;</span><span class="box new good">memory LRU &dagger;</span><span class="ar">&rarr;</span><span class="box good">Redis</span><span class="ar">&rarr;</span><span class="box">Postgres</span></div>
+    <div class="flow"><span class="lane">Clicks</span><span class="box good">batch &le;50 ms / 200 &rarr; 1 job</span><span class="ar">&rarr;</span><span class="box good">Worker: 1 txn / batch</span><span class="box good">stored counter</span></div>
+    <div class="flow"><span class="lane">Dashboard</span><span class="box good">covering index</span><span class="box new good">30 s cache &dagger;</span><span class="box good">server paging (4 KB)</span></div>
+  </div>
+  <div class="note">&dagger; dashed = built and correctness-tested last; <b>not</b> part of the headline numbers (those come from the code before them).</div>
+</section>
+
+<section>
+  <h2><span class="n">3</span>How I measured</h2>
+  <ol class="steps">
+    <li><b>Same start every run:</b> DB restored from snapshot, Redis emptied, services restarted.</li>
+    <li><b>Step ramp (open model):</b> load rises every 60 s; new requests never wait for slow ones, so overload shows.
+      <div class="ramp"><div style="height:24%">50</div><div style="height:28%">100</div><div style="height:34%">200</div><div style="height:45%">400</div><div style="height:56%">600</div><div style="height:68%">800</div><div style="height:82%">1k</div><div class="f" style="height:100%">1.25k</div></div></li>
+    <li><b>Pass rule:</b> p95 &le; 100 ms, errors &lt; 1%. <b>Capacity</b> = last step that passes.</li>
+    <li><b>One change at a time</b>, behind a switch, on identical data and load.</li>
+    <li><b>Median of 3 runs</b> for every quoted number; failed runs are kept, not deleted.</li>
+    <li><b>Find the cause:</b> CPU per container (Prometheus/cAdvisor), <code>pg_stat_statements</code>, <code>EXPLAIN</code>, Redis command stats.</li>
+    <li><b>Clean conditions:</b> on charger, no sleep, &ge; 3 GB RAM free; watchdog stops stalled runs.</li>
+  </ol>
+  <div class="note">Scenarios: redirects &middot; create &middot; "My links" &middot; analytics page &middot; mixed (90% redirect, 4% my links, 3% analytics, 3% create).</div>
+</section>
+
+</div>
+
+<!-- ================= RIGHT COLUMN ================= -->
+<div>
+
+<section>
+  <h2><span class="n">4</span>Results: before &rarr; after (median of 3)</h2>
+  <table>
+    <tr><th>Area &middot; metric</th><th class="num">Before</th><th class="num">After</th><th class="num">Gain</th></tr>
+    <tr><td>Redirect capacity (p95 &le; 100 ms)</td><td class="num">~400 req/s</td><td class="num big">800 req/s</td><td class="num x">2&times;</td></tr>
+    <tr><td>Redirect p95 at 400 req/s</td><td class="num">~99.5 ms</td><td class="num big">4.8&ndash;8.2 ms</td><td class="num x">~12&times;</td></tr>
+    <tr><td>Clicks saved per second (worker, 1 CPU)</td><td class="num">~200</td><td class="num big">&ge; 1,000</td><td class="num x">5&times;</td></tr>
+    <tr><td>Redis time spent on <code>KEYS</code> scans</td><td class="num">225 of 259 s</td><td class="num big">0</td><td class="num x">removed</td></tr>
+    <tr><td>Analytics page, busiest link (1.47M clicks)</td><td class="num">141.8 s</td><td class="num big">3.9 s</td><td class="num x">36&times;</td></tr>
+    <tr><td>Analytics page, medium link (11.6k clicks)</td><td class="num">1.3 s</td><td class="num big">83 ms</td><td class="num x">16&times;</td></tr>
+    <tr><td>Disk read, one 30-day analytics query</td><td class="num">3.2 GB</td><td class="num big">52 MB</td><td class="num x">60&times;</td></tr>
+    <tr><td>"My links", 10 heavy accounts (46k links)</td><td class="num">2.6 req/s</td><td class="num big">15.7 req/s</td><td class="num x">6&times;</td></tr>
+    <tr><td>"My links" response size</td><td class="num">16.2 MB</td><td class="num big">~4 KB</td><td class="num x">4,000&times;</td></tr>
+    <tr><td>Link creation (p95 &le; 100 ms)</td><td class="num">100 /s</td><td class="num big">200 /s</td><td class="num x">2&times;</td></tr>
+    <tr><td>Database queries per create</td><td class="num">13.7</td><td class="num big">6.9</td><td class="num x">&frac12;</td></tr>
+    <tr><td>Mixed real traffic, all actions in target</td><td class="num">&ndash;</td><td class="num big">400 actions/s</td><td class="num x">new</td></tr>
+    <tr><td>Clicks lost / wrong counters</td><td class="num">&ndash;</td><td class="num big">0 of 1M</td><td class="num x">exact</td></tr>
+  </table>
+  <div class="note">"Before" = one baseline run of the old code (cannot be repeated; ~ = estimated from that run). "After" = median of 3 on the final code.</div>
+</section>
+
+<section>
+  <h2><span class="n">5</span>Bottleneck journey: what limited it, and what fixed it</h2>
+  <table class="journey">
+    <tr><th>#</th><th>Evidence (measured)</th><th>Fix</th><th>Result</th></tr>
+    <tr><td>1</td><td>Redis at 100% CPU; 87% of its time on a <code>KEYS</code> scan run for every click</td><td>removed dead cache-clear code</td><td><b>400 &rarr; 600 req/s</b></td></tr>
+    <tr><td>2</td><td>Worker capped at ~200 clicks/s; 60% of its CPU in 3 ORM writes per click</td><td>batch writes, 1 transaction per 200 clicks</td><td><b>788 clicks/s</b>, 0 backlog</td></tr>
+    <tr><td>3</td><td>Redis again: 70% of CPU on one queue job per click</td><td>group clicks (50 ms / 200) into one job</td><td>Redis 98% &rarr; 32%; <b>800 req/s</b> (median)</td></tr>
+    <tr><td>4</td><td>Analytics read 3.2 GB from disk per query (1 page per click)</td><td>covering index + <code>COUNT(*)</code></td><td><b>70 s &rarr; 0.84 s</b> per query</td></tr>
+    <tr><td>5</td><td>"My links" sent 16 MB and counted every click per request</td><td>server paging + stored counter</td><td><b>6&times;</b> throughput</td></tr>
+    <tr><td>6</td><td>Creates: same plan read 3&times;; requests waiting on DB locks</td><td>per-request memo; skip lock when no limit</td><td><b>2&times;</b>, queries halved</td></tr>
+    <tr><td>7</td><td>Now: no container at its limit; Postgres uses only 0.55 of 2 CPUs at 800 req/s <i>even with every cache off</i></td><td colspan="2">limit is the laptop test path &rarr; next step is real servers</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2><span class="n">6</span>Conclusions &amp; honest limits</h2>
+  <div class="good-c"><b>Method over luck:</b> each gain came from finding the busiest resource with data, fixing that one thing, and re-measuring to see what became the next limit. Correctness was checked after every change (0 clicks lost, counters exact).</div>
+  <ul>
+    <li><b>Cache layers measured one by one:</b> Redis answers <b>57.5%</b> of link lookups and cuts database CPU ~20% at 800 req/s; the in-process cache answers <b>39%</b> without touching Redis. No capacity change on the laptop (single runs).</li>
+    <li><b>Tried and rejected:</b> splitting the backend into two services gave <b>no gain</b> on this machine (400 vs 400 actions/s), so it was not kept. A read replica was <b>not</b> added: the database is not the bottleneck.</li>
+    <li><b>Known noise:</b> identical runs differed by ~20% (1,000 vs 800 req/s), which is why only medians of 3 are quoted.</li>
+  </ul>
+  <div class="callout" style="margin-top:1mm"><b>Next:</b> repeat the same scripts on AWS (one calibration run gives the laptop&rarr;cloud factor), measure the &dagger; changes as medians at a fixed 800 req/s, and add horizontal scaling once one server is CPU-bound.</div>
+</section>
+
+</div>
+</div>
+
+<footer>
+  <span>Tools: k6 &middot; Docker Compose &middot; PostgreSQL 15 &middot; Redis &middot; BullMQ &middot; Node.js 24 &middot; Nginx &middot; Prometheus / Grafana / Alloy / cAdvisor</span>
+  <span>Full log (every run, change and finding): docs/benchmarks/PERFORMANCE_REPORT.md</span>
+</footer>
+
+</body>
+</html>
